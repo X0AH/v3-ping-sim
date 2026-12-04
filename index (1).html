@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V3 Laser Mesh Simulator</title>
+<meta name="description" content="See your ping, every Minecraft tick, over SpaceX's Starlink V3 laser satellite mesh. Any city to 40+ game servers, with real fibre cables, weather, jitter and test reports.">
+<meta name="theme-color" content="#ff6b5a">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Starlink V3 Ping Simulator">
+<meta property="og:title" content="Starlink V3 Ping Simulator">
+<meta property="og:description" content="See your ping, every Minecraft tick, over SpaceX's laser satellite mesh. Any city to 40+ game servers.">
+<meta property="og:url" content="https://x0ah.github.io/v3-ping-sim/">
+<meta property="og:image" content="https://x0ah.github.io/v3-ping-sim/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Globe showing a laser path from Cairns to Los Angeles, with ping stats">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://x0ah.github.io/v3-ping-sim/preview.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a mission-control readout, calm and exact, for a gamer who cares about every millisecond
+   IDEA: the operator's console on a ground station: one big globe, one big number
+   PICTURE: a live orthographic globe with the 350 km shell, your packet's laser path drawn in coral
+   COLOUR and TYPE: night sky black, steel-grey satellites, one coral laser; Space Grotesk figures, Plex Sans text
+   LAYOUT: globe + live readout first screen, then the all-regions table, equal-ping finder, assumptions */
+:root{color-scheme:dark;--bg:#06080c;--panel:#0e131b;--line:#222b38;--ink:#e9eef4;--mute:#8d99a8;--laser:#ff6b5a;--sat:#9fb3c8;--ok:#7bd88f;--warn:#ffc26b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Space Grotesk",system-ui,sans-serif;font-weight:600;line-height:1.05;text-wrap:balance}
+h2{font-size:28px;margin:0 0 6px}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.mute{color:var(--mute)}.small{font-size:14px}
+.scroll{overflow-x:auto}
+select,input,button{font:inherit;color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{padding-bottom:8px}
+.top h1{font-size:clamp(30px,4.4vw,48px);margin:0 0 10px;max-width:22ch}
+.top p{margin:0;max-width:68ch}
+.stage{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:24px;align-items:start}
+.fig{position:sticky;top:12px;height:clamp(520px,82vh,760px);border-radius:14px;background:radial-gradient(circle at 50% 45%,#0f1724 0,#06080c 70%);overflow:hidden;touch-action:none;cursor:grab}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.legend{position:absolute;left:14px;bottom:12px;display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);pointer-events:none}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.layers{position:absolute;left:12px;top:12px;right:12px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+.layers button{pointer-events:auto;min-height:36px;padding:0 12px;border-radius:99px;border:1px solid #2a3442;background:rgba(10,14,20,.78);font-size:13px;color:var(--mute);cursor:pointer;backdrop-filter:blur(4px)}
+.layers button[aria-pressed=true]{color:var(--ink);border-color:#56657a;background:rgba(30,40,54,.9)}
+.layers button[aria-pressed=true]::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--laser);margin-right:7px;vertical-align:1px}
+.zoom{position:absolute;right:12px;bottom:40px;display:flex;flex-direction:column;align-items:center;gap:4px;background:rgba(10,14,20,.8);border:1px solid #2a3442;border-radius:12px;padding:4px}
+.zoom button{width:44px;height:40px;border:0;border-radius:8px;background:transparent;font-size:22px;cursor:pointer;color:var(--ink)}
+.zoom button:hover{background:#1b2533}.zoom span{font-size:12px;color:var(--mute)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.read .num{font-size:clamp(56px,8vw,88px);letter-spacing:-.02em}
+.read .num small{font-size:.38em;color:var(--mute);margin-left:6px}
+.badge{display:inline-block;padding:3px 10px;border-radius:99px;font-size:14px;font-weight:500;background:#1b2533}
+.badge.ok{background:#173322;color:var(--ok)}.badge.warn{background:#3a2a12;color:var(--warn)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stats div{background:#0a0e14;border-radius:10px;padding:8px 10px}
+.stats b{display:block;font:600 20px "Space Grotesk",sans-serif;white-space:nowrap}
+.stats span{font-size:13px;color:var(--mute)}
+#spark{width:100%;height:110px;display:block}
+.tape{display:grid;grid-template-columns:repeat(100,minmax(0,1fr));gap:1px;margin-top:6px}.tape i{display:block;height:9px;border-radius:1px}
+.bkbar{display:flex;height:12px;border-radius:6px;overflow:hidden;margin:6px 0;background:#0a0e14}.bkbar i{display:block;height:100%}
+.bkkey{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mute)}.bkkey i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}.bkkey b{color:var(--ink);font-weight:500}
+.ctl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ctl label,.cond label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
+select,input[type=range]{min-height:44px}
+select{background:#0a0e14;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:16px;width:100%}
+input[type=range]{accent-color:var(--laser);width:100%}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:#0a0e14;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--laser);border-color:var(--laser);color:#140806;font-weight:600}
+.tog{grid-column:1/-1;display:flex!important;flex-direction:row!important;gap:12px;align-items:flex-start;background:#0a0e14;border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer;color:var(--mute)}
+.tog input{width:22px;height:22px;accent-color:var(--laser);margin:2px 0 0;flex:none}.tog b{display:block;color:var(--ink);font-weight:500;font-size:15px}
+.oppb{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;padding:8px 12px;border-radius:10px;background:rgba(177,140,255,.12);border:1px solid rgba(177,140,255,.4);color:#d7c6ff;font-size:14px}
+.oppb[hidden]{display:none}.oppb b{color:#fff}.oppb button{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid rgba(177,140,255,.5);background:transparent;cursor:pointer}
+#segShell{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr))}#segShell button{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 8px;line-height:1.2}#segShell small{font-size:11px;opacity:.8;font-weight:400}
+.testbox{grid-column:1/-1;background:#0a0e14;border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:8px}
+.testbox b{display:block;color:var(--ink);font-weight:500;font-size:15px}.testbox span{font-size:13px;color:var(--mute)}
+.testrow{display:flex;gap:8px}.testrow select{flex:1}.runbtn{min-height:44px;padding:0 18px;border-radius:8px;border:0;background:var(--laser);color:#140806;font-weight:600;cursor:pointer}.runbtn:disabled{opacity:.5;cursor:default}
+.swap{grid-column:1/-1;min-height:40px;border-radius:8px;border:1px solid var(--line);background:#0a0e14;cursor:pointer;font-size:14px}.swap:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--laser);outline-offset:2px}
+#msg{min-height:1.5em;font-size:14px;color:var(--warn)}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}.fig{position:relative;height:460px}}
+@media(max-width:600px){.fig{height:380px}.ctl{grid-template-columns:minmax(0,1fr)}.stats b{font-size:17px}}
+</style>
+<header class="band top"><div class="wrap">
+<h1>Your packets over the Starlink V3 laser mesh</h1>
+<p class="mute">A live model of the finished 350 km V3 shell. Satellites orbit at their real speed (sped up), lasers re-route every 15 seconds like Starlink does, and every Minecraft tick gets its own simulated ping: path length, plus measured Starlink jitter, handover spikes, congestion and weather.</p>
+</div></header>
+
+<section class="band" style="padding-top:12px"><div class="wrap stage">
+<div class="fig" id="fig"><canvas id="globe" aria-label="Globe showing satellites and the laser path"></canvas>
+<div class="layers" id="layers"></div>
+<div class="zoom" id="zoom"><button type="button" data-z="in" aria-label="Zoom in">+</button><span id="zoomVal">1.0×</span><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="reset" aria-label="Reset view" style="font-size:12px">Reset</button></div>
+<div class="legend"><span><i style="background:var(--laser)"></i>Your laser path</span><span><i style="background:var(--sat)"></i>V3 satellite</span><span><i style="background:#ffc26b"></i>Fibre / ground station</span><span><i style="background:#fff"></i>Server</span><span>Drag to spin · scroll or pinch to zoom</span></div></div>
+
+<div class="panel">
+<div class="read"><div class="mute small" id="readLabel">Cairns → Los Angeles</div>
+<div class="num"><span id="ping">--</span><small>ms</small></div>
+<div class="small" id="route" style="color:#c9d3df;margin-top:4px;min-height:1.5em"></div>
+<div class="oppb" id="oppBadge" hidden></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><span class="badge" id="ticks">-- ticks</span><span class="badge" id="tkTyp">--</span><span class="badge" id="vsFibre">--</span></div></div>
+<div class="stats">
+<div><b id="sMed">--</b><span>median, 30 s</span></div><div><b id="sP1">--</b><span>best 1%</span></div><div><b id="sP99">--</b><span>worst 1%</span></div>
+<div><b id="sJit">--</b><span>jitter</span></div><div><b id="sTmax">--</b><span>most ticks, 30 s</span></div><div><b id="sSpm">--</b><span>spikes / min</span></div>
+<div><b id="sOne">--</b><span>one-way (your hits)</span></div>
+<div><b id="sLoss">--</b><span>packet loss</span></div><div><b id="sHops">--</b><span>laser hops</span></div><div><b id="sHand">--</b><span>next re-route</span></div><div><b id="sFloor">--</b><span>physics floor</span></div><div><b id="sKm">--</b><span>km travelled</span></div></div>
+<div class="bk"><div class="small mute">Time at each tick count, last 30 s</div><div class="bkbar" id="tkBar"></div><div class="bkkey" id="tkKey"></div><div class="small mute" style="margin-top:8px">Last 10 s, one block per game tick</div><div class="tape" id="tape"></div></div>
+<div class="bk"><div class="small mute">Where your ping comes from</div><div class="bkbar" id="bkBar"></div><div class="bkkey" id="bkKey"></div></div>
+<svg id="spark" aria-label="Ping per tick over the last 90 seconds"></svg>
+<div id="msg"></div>
+<div class="ctl">
+<label>From<select id="selLoc"></select></label>
+<label>To<select id="selServer"></select></label>
+<button type="button" id="swap" class="swap">⇄ Swap from and to</button>
+<label class="tog"><input type="checkbox" id="dom"><span><b>Go through a local ground station first</b>Dish → space → nearest Starlink ground station and PoP in your country → back up → overseas. In case telecom laws require a local stop.</span></label>
+<label style="grid-column:1/-1">V3 satellites in orbit<div class="seg" id="segShell"></div><span id="shellNote" style="font-size:12px;color:#8d99a8;line-height:1.4"></span></label>
+<label style="grid-column:1/-1">Speed<div class="seg" id="segSpeed"></div></label>
+<div class="testbox"><div><b>Run a test</b><span>Records every tick on this route with your conditions, then builds a report with graphs you can print or copy.</span></div>
+<div class="testrow"><select id="testDur" aria-label="Test length"><option value="60">1 minute</option><option value="300" selected>5 minutes</option><option value="900">15 minutes</option><option value="3600">1 hour</option></select><button type="button" id="testRun" class="runbtn">Run test</button></div>
+<div class="prog" style="margin:0"><i id="testProg"></i></div><div id="testMsg" class="small mute"></div></div>
+</div>
+</div>
+</div></section>
+<style>
+#reportBand[hidden]{display:none}
+.paper{background:#fbfaf7;color:#1c2128;border-radius:14px;padding:clamp(18px,3vw,36px);max-width:1100px;margin:0 auto;--pg:#fbfaf7;--pk:#1c2128;--pm:#5d6673;--pl:#e3e1db}
+.paper h2{color:#1c2128;margin:0 0 4px}.paper .meta{color:var(--pm);font-size:14px;margin:0 0 18px}
+.rtools{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}.rtools button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid #c9c6bd;background:#fff;color:#1c2128;cursor:pointer;font-size:14px}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-bottom:22px}
+.rgrid div{border:1px solid var(--pl);border-radius:10px;padding:8px 10px;background:#fff}.rgrid b{display:block;font:600 20px "Space Grotesk",sans-serif;white-space:nowrap}.rgrid span{font-size:12px;color:var(--pm)}
+.rfig{margin:0 0 26px}.rfig h3{font:600 17px "Space Grotesk",sans-serif;margin:0 0 2px}.rfig p{margin:0 0 8px;font-size:13px;color:var(--pm)}
+.rfig .ch{position:relative;width:100%;height:240px}.rfig .ch svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.rtip{position:absolute;pointer-events:none;background:#1c2128;color:#fff;font-size:12px;padding:5px 8px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-110%);display:none}
+.rkey{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--pm);margin-top:6px}.rkey i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}.rkey b{color:#1c2128;font-weight:500}
+.rtbl{width:100%;border-collapse:collapse;font-size:13px}.rtbl td,.rtbl th{padding:5px 8px;border-bottom:1px solid var(--pl);text-align:right}.rtbl td:first-child,.rtbl th:first-child{text-align:left}
+@media print{body{background:#fff}body>*:not(#reportBand){display:none!important}#reportBand{padding:0!important}.paper{max-width:none;border-radius:0;padding:0}.rtools{display:none}.rfig{break-inside:avoid}}
+</style>
+<section class="band" id="reportBand" hidden><div class="paper" id="report"></div></section>
+<style>
+.cond{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 18px;margin-top:14px}
+.cond .note{font-size:12px;color:#6f7b8a;line-height:1.35}
+.presets{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.presets button{min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:#0a0e14;cursor:pointer;font-size:14px}
+@media(max-width:900px){.cond{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.cond{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+<div class="panel">
+<h2 style="font-size:24px;margin:0">Conditions</h2>
+<p class="mute small" style="margin:0;max-width:75ch">Defaults come from real Starlink measurements (sources in the notes at the bottom). V3 may well improve the handover spikes and congestion. Set them to what you want to test.</p>
+<div class="presets" id="presets"></div>
+<div class="cond">
+<label>Radio + scheduling delay: <span id="ovVal"></span><input type="range" id="ov" min="0" max="25" step="1"><span class="note">Fixed cost of the dish's radio frames. ~10 ms today.</span></label>
+<label>Background jitter: <span id="jitVal"></span><input type="range" id="jit" min="0" max="10" step="0.1"><span class="note">Tick-to-tick wobble. Measured ~1.7 ms.</span></label>
+<label>Handover spike: <span id="spkVal"></span><input type="range" id="spk" min="0" max="100" step="1"><span class="note">Burst at every 15 s re-route, ~140 ms long. Measured ~74 ms.</span></label>
+<label>Network load<select id="load"><option value="off">Off-peak</option><option value="peak">Evening peak (7–10 pm)</option><option value="bloat">Someone downloading, no SQM</option><option value="sqm">Someone downloading, with SQM</option></select><span class="note">A busy beam and full buffers. V3 capacity shrinks peak queues.</span></label>
+<label>Weather in your town<select id="wxA"></select><span class="note">Rain mostly costs speed. Storms cause drops.</span></label>
+<label>Weather at the server<select id="wxB"></select><span class="note">Gateways have big dishes, so half the effect.</span></label>
+<label>Home network<select id="home"><option value="eth">Ethernet</option><option value="wifi">Wi-Fi</option></select><span class="note">Wi-Fi adds jitter and the odd 10–30 ms spike.</span></label>
+<label>Sky obstructions<select id="obs"><option value="0">None</option><option value="1">A little (tree edge)</option><option value="2">Lots</option></select><span class="note">Causes short dropouts at handovers.</span></label>
+</div></div>
+</div></section>
+<style>
+.tbl{width:100%;border-collapse:collapse;font-size:15px}
+.tbl th{text-align:left;font-weight:500;color:var(--mute);font-size:13px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.tbl td{padding:9px 10px;border-bottom:1px solid #141b25;white-space:nowrap}
+.tbl td.r,.tbl th.r{text-align:right}
+.tbl tr.sel td{background:#141b26}
+#tbl tr{cursor:pointer}
+#tbl tr.grp td{background:transparent;color:var(--mute);font-size:12px;font-weight:600;padding:16px 10px 6px;border-bottom:1px solid var(--line);cursor:default}
+.bar{position:relative;height:10px;min-width:140px;background:#0f151e;border-radius:5px}
+.bar i{position:absolute;top:0;height:10px;border-radius:5px}
+.bar .t{background:#3a4556}.bar .v{background:var(--laser)}.bar .w{background:rgba(255,107,90,.3)}
+.bar .k{position:absolute;top:-3px;width:1px;height:16px;background:#4a5566}
+.prog{height:3px;background:#141b25;border-radius:2px;margin:10px 0 4px}.prog i{display:block;height:3px;background:var(--laser);width:0;border-radius:2px;transition:width .2s}
+.how{color:var(--mute);font-size:13px}
+.v-ok{color:var(--ok)}.v-hi{color:var(--warn)}.v-lo{color:#ff8a7a}
+</style>
+<section class="band" style="background:#0a0d13"><div class="wrap">
+<h2>Every region, simulated over a full orbit</h2>
+<p class="mute small" style="margin:0;max-width:72ch">About 40 common game-hosting locations (AWS, Azure, OVH and the usual Minecraft proxy cities). Each is routed at 36 moments across 92 minutes of orbit, then played out tick by tick under your conditions. "Clean" is laser path plus radio delay only. Ticks follow Minecraft's 50 ms steps (under 50 ms = 1, 50–99 = 2, 100–149 = 3…). "Typical", "best 1%" and "worst 1%" include jitter, spikes, load and weather. In the bar, grey is today's ping, coral is V3 typical and the faint coral is V3's worst 1%. Ticks every 50 ms.</p>
+<div class="prog"><i id="prog"></i></div><div class="mute small" id="progTxt">Sampling…</div>
+<div class="scroll"><table class="tbl" id="tbl"><thead><tr><th>Server</th><th>Route</th><th class="r">Physics floor</th><th class="r">V3 clean</th><th class="r">V3 typical</th><th class="r">Best 1%</th><th class="r">Worst 1%</th><th class="r">Loss</th><th class="r">Today (est.)</th><th class="r">Ticks</th><th>Today vs V3</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+<style>
+.opp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h3{margin:0 0 4px;font:600 20px "Space Grotesk",sans-serif}
+.card ol{margin:10px 0 0;padding-left:20px}.card li{margin:8px 0}
+.seg.mini{margin:8px 0 4px}.seg.mini button{min-height:36px;padding:0 12px;font-size:13px}
+.pick{display:block;width:100%;text-align:left;background:transparent;border:1px solid transparent;border-radius:10px;padding:6px 8px;margin:-6px -8px;cursor:pointer}
+.pick:hover,.pick.on{border-color:rgba(177,140,255,.5);background:rgba(177,140,255,.08)}.pick .go{display:block;font-size:12px;color:#b18cff;margin-top:2px}
+.card .vs{display:flex;justify-content:space-between;gap:8px;font-size:14px;color:var(--mute);flex-wrap:wrap}
+.card .vs b{color:var(--ink);font-weight:500;white-space:nowrap}
+@media(max-width:900px){.opp{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band"><div class="wrap">
+<h2>Equal-ping finder</h2>
+<p class="mute small" style="margin:0;max-width:70ch">You on V3 (typical ping under your conditions) versus an opponent on fibre or Starlink V3: switch each card. Click a server to see both routes on the globe (yours coral and amber, theirs purple). All server locations are ranked by how close your two pings are, with a nudge toward lower ping overall. Opponent fibre uses the cable network. An opponent on V3 gets the same radio, jitter and load settings as you.</p>
+<div class="opp" id="opp"></div>
+</div></section>
+<section class="band"><div class="wrap" style="max-width:820px">
+<h2>How the model works</h2>
+<details open><summary class="mute" style="cursor:pointer;min-height:44px">Assumptions, sources and what's simplified</summary>
+<ul class="small mute">
+<li>Satellite counts: 26 and 52 are the real V3 launches so far (Starship Flights 14 and 15). ~300 and ~1,000 are SpaceX's stated 2027 milestones. ~4,000 is my estimate for end-2027 at SpaceX's target launch rate. 15,000 is the FCC-approved Gen2 limit, spread over its approved low shells including a 96.9° polar shell. 100,000 is SpaceX's Gen3 application (320–480 km). Up to ~4,000, one 350 km, 53° shell is modelled. Real V3 shell assignments aren't public.</li>
+<li>Six lasers per satellite: four fixed (front, back, both neighbouring planes) plus two that re-point every 15 s to the nearest satellite in another plane. Your dish uses the highest satellite at least 25° up. Traffic lands at a gateway ~40 km from the data centre. Servers beyond 56° (Stockholm) land at the edge of coverage and finish over fibre; real Starlink also has 70° and polar shells that would cover them directly. Dijkstra finds the shortest route every 15 s.</li>
+<li>Light: 299,792 km/s in vacuum, 204,190 km/s in fibre. Each laser hop adds 0.05 ms.</li>
+<li>Jitter default 1.7 ms and packet loss 0.36%: Speedify Starlink Index (Nov–Dec 2026). Handover spike ~74 ms for ~140 ms at the start of each 15 s period: 500 Hz one-way study (arXiv 2601.08439). 15 s reconfiguration: Mohan et al., ACM WWW 2024.</li>
+<li>Peak-hour load: Starlink reports a US peak median of 33 ms and p99 under 65 ms, so peak adds a few ms typical with a ~30 ms tail. Latency under load without queue management can grow 2–4× (Mohan et al.). SQM/fq_codel keeps it to a few ms. Queues shrink with V3 capacity: ×0.7 at ~1,000 sats, ×0.45 at ~4,000.</li>
+<li>Rain: throughput drops of 25–50% with little round-trip change (arXiv 2505.04772, 2405.06801). Thunderstorms degrade more than half of terminals (arXiv 2606.01724), modelled here as extra loss, jitter and occasional 1–4 s outages.</li>
+<li>Every route uses V3 wherever it can. The model searches the whole laser mesh, then picks the ground station where landing plus the remaining fibre gives the lowest ping. If no V3 satellite is above the dish, it uses today's satellites to the home Starlink PoP (Brisbane for Cairns) and tries V3 again from there. If V3 can't help at all, it stays on fibre.</li>
+<li>Fibre runs over a model of ~70 hubs and ~130 real subsea cables and terrestrial backbones (list below). Routes are hub-to-hub lines stretched 1.27× for subsea and 1.3× for land, with known cable lengths where published (INDIGO Central 4,850 km, NWCS 2,100 km, MAREA 6,600 km, Seabras-1 10,800 km, Curie 10,500 km, EllaLink 6,200 km), plus 1 ms per hop for routers. Checked against typical measured pings (Sydney–Singapore ~92 ms, Sydney–Tokyo ~105, New York–London ~70, Singapore–Frankfurt ~160). Most land within about 15%.</li>
+<li>Includes cables in service by late 2026: Southern Cross, SC NEXT, Hawaiki, Telstra Endeavour, Tabua, JGA, AJC, INDIGO, ASC, DJSC/NWCS, Oman Australia Cable, Echo, Bifrost, SEA-US, FASTER, JUPITER, JUNO, PC-1, PLCN, APG, SJC2, SEA-ME-WE 4/5/6, AAE-1, 2Africa, FALCON, IMEWE, MAREA, Dunant, Grace Hopper, Amitié, Monet, Seabras-1, Firmina, Curie, EllaLink, Equiano, WACS, EASSy, SEACOM and others. Planned systems (Honomoana, Bosun, APX East) are left out.</li>
+<li>"Local ground station first" sends traffic down at the dish's home Starlink PoP (Australian PoPs: Brisbane, Sydney, Melbourne, Perth, Darwin, Hobart), adds 2 ms of handling, then goes back up into the mesh. Whether such a rule will exist is unknown. It's there so you can see the cost.</li>
+<li>"Today" = today's Starlink: bent pipe to your home PoP (about 10 ms radio), then the cable network. Opponents' fibre pings use the same cable network.</li>
+</ul></details>
+<details><summary class="mute" style="cursor:pointer;min-height:44px">Every cable and backbone link in the model</summary><div class="small mute" id="cables" style="columns:2 260px;column-gap:24px"></div></details>
+</div></section>
+<script id="eng">
+// Starlink V3 laser-mesh engine: orbits, visibility, routing, ping
+const RE = 6371, C = 299792.458, CF = 204190, MU = 398600.4418, WE = 7.2921159e-5, D2R = Math.PI / 180;
+
+// a constellation is one or more Walker shells: { P planes, S sats per plane, F phasing, inc°, alt km }
+function makeConst(shells) {
+  let N = 0; const parts = [], nbr = [], planeOf = [];
+  let plane0 = 0, rmin = Infinity, rmax = 0;
+  for (const d of shells) {
+    const r = RE + d.alt, off = N, { P, S } = d;
+    parts.push({ ...d, r, inc: d.inc * D2R, n: Math.sqrt(MU / r ** 3), off });
+    const id = (p, s) => off + ((p + P) % P) * S + ((s + S) % S);
+    // lasers reach thousands of km, so in a dense shell each satellite links to ones ~750 km away, not its nearest neighbour
+    const ks = Math.max(1, Math.round(S / 56)), kp = Math.max(1, Math.round(P / 72));
+    for (let p = 0; p < P; p++) for (let s = 0; s < S; s++) {
+      // short and long options both ways; the route search picks whichever gives the lowest latency
+      const c = P > 1 ? [id(p, s + 1), id(p, s - 1), id(p, s + ks), id(p, s - ks), id(p + 1, s), id(p - 1, s), id(p + kp, s), id(p - kp, s), id(p + 1, s + 1), id(p - 1, s - 1), id(p + kp, s + ks), id(p - kp, s - ks)] : [id(p, s + 1), id(p, s - 1), id(p, s + ks), id(p, s - ks)];
+      nbr.push(c.filter((v, k, a) => v !== off + p * S + s && a.indexOf(v) === k));
+      planeOf.push(plane0 + p);
+    }
+    N += P * S; plane0 += P; rmin = Math.min(rmin, r); rmax = Math.max(rmax, r);
+  }
+  return { N, parts, nbr, planeOf: Int32Array.from(planeOf), r: rmax, rmin };
+}
+const makeShell = (P, S, F, incDeg, alt) => makeConst([{ P, S, F, inc: incDeg, alt }]);
+function positions(sh, t, buf) {
+  const pos = buf || new Float64Array(sh.N * 3), th = WE * t, ct = Math.cos(th), st = Math.sin(th);
+  for (const c of sh.parts) {
+    const { P, S, F, r, inc, n, off } = c, ci = Math.cos(inc), si = Math.sin(inc);
+    for (let p = 0; p < P; p++) {
+      const O = 2 * Math.PI * p / P, cO = Math.cos(O), sO = Math.sin(O);
+      for (let s = 0; s < S; s++) {
+        const u = 2 * Math.PI * s / S + 2 * Math.PI * F * p / (P * S) + n * t, cu = Math.cos(u), su = Math.sin(u);
+        const x = r * (cO * cu - sO * su * ci), y = r * (sO * cu + cO * su * ci), z = r * su * si, k = (off + p * S + s) * 3;
+        pos[k] = x * ct + y * st; pos[k + 1] = -x * st + y * ct; pos[k + 2] = z; // ECI -> Earth-fixed
+      }
+    }
+  }
+  return pos;
+}
+const ecef = (lat, lon, r = RE) => [r * Math.cos(lat * D2R) * Math.cos(lon * D2R), r * Math.cos(lat * D2R) * Math.sin(lon * D2R), r * Math.sin(lat * D2R)];
+const dist3 = (pos, i, g) => Math.hypot(pos[i * 3] - g[0], pos[i * 3 + 1] - g[1], pos[i * 3 + 2] - g[2]);
+const dss = (pos, i, j) => Math.hypot(pos[i * 3] - pos[j * 3], pos[i * 3 + 1] - pos[j * 3 + 1], pos[i * 3 + 2] - pos[j * 3 + 2]);
+function gcKm(a, b) {
+  const p1 = a.lat * D2R, p2 = b.lat * D2R, dl = (b.lon - a.lon) * D2R;
+  return 2 * RE * Math.asin(Math.sqrt(Math.sin((p2 - p1) / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2));
+}
+function visible(sh, pos, site, minEl) {
+  const g = ecef(site.lat, site.lon), out = [], sm = Math.sin(minEl * D2R);
+  for (let i = 0; i < sh.N; i++) {
+    const vx = pos[i * 3] - g[0], vy = pos[i * 3 + 1] - g[1], vz = pos[i * 3 + 2] - g[2], d = Math.hypot(vx, vy, vz);
+    const se = (vx * g[0] + vy * g[1] + vz * g[2]) / (d * RE);
+    if (se >= sm) out.push({ i, d, el: Math.asin(se) / D2R });
+  }
+  return out;
+}
+// Dijkstra from every satellite the user can see to any satellite above the destination
+// 2 of the 6 lasers re-point every reconfiguration to the nearest satellites in other planes
+// (lets traffic cross between northbound and southbound sats instead of zig-zagging)
+function dynLinks(sh, pos, maxKm) {
+  if (!maxKm) maxKm = sh.N > 20000 ? 1100 : 1800;
+  const minKm2 = 0;
+  const cell = maxKm, N = sh.N, PL = sh.planeOf, out = Array.from({ length: N }, () => []), buckets = new Map();
+  const key = (a, b, c) => ((a + 64) * 128 + (b + 64)) * 128 + (c + 64), cx = new Int32Array(N), cy = new Int32Array(N), cz = new Int32Array(N);
+  for (let i = 0; i < N; i++) { cx[i] = Math.floor(pos[i * 3] / cell); cy[i] = Math.floor(pos[i * 3 + 1] / cell); cz[i] = Math.floor(pos[i * 3 + 2] / cell); const k = key(cx[i], cy[i], cz[i]); let b = buckets.get(k); if (!b) buckets.set(k, b = []); b.push(i); }
+  const m2 = maxKm * maxKm;
+  for (let i = 0; i < N; i++) {
+    const fixed = sh.nbr[i], pi = PL[i], ix = i * 3; let b1 = -1, d1 = m2, b2 = -1, d2 = m2;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+      const arr = buckets.get(key(cx[i] + a, cy[i] + b, cz[i] + c)); if (!arr) continue;
+      const step = Math.max(1, Math.ceil(arr.length / 24)); // dense buckets: sample, don't scan every satellite
+      for (let q = (i % step); q < arr.length; q += step) { const j = arr[q];
+        if (j === i || PL[j] === pi) continue; const jx = j * 3, dx = pos[ix] - pos[jx], dy = pos[ix + 1] - pos[jx + 1], dz = pos[ix + 2] - pos[jx + 2], d = dx * dx + dy * dy + dz * dz;
+        if (d >= d2 || d < minKm2 || fixed.includes(j)) continue;
+        if (d < d1) { b2 = b1; d2 = d1; b1 = j; d1 = d; } else { b2 = j; d2 = d; }
+      }
+    }
+    if (b1 >= 0) { out[i].push(b1); out[b1].push(i); } if (b2 >= 0) { out[i].push(b2); out[b2].push(i); }
+  }
+  return out;
+}
+function route(sh, pos, src, dst, minEl, dyn) {
+  const up = visible(sh, pos, src, minEl), down = visible(sh, pos, dst, minEl);
+  if (!up.length || !down.length) return { fail: !up.length ? 'none-overhead' : 'none-at-destination' };
+  const N = sh.N, dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), done = new Uint8Array(N);
+  const tgt = new Map(down.map(v => [v.i, v.d])), heap = [];
+  const push = (d, i) => { heap.push([d, i]); let k = heap.length - 1; while (k) { const q = (k - 1) >> 1; if (heap[q][0] <= heap[k][0]) break; [heap[q], heap[k]] = [heap[k], heap[q]]; k = q; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+  // Starlink's scheduler favours high satellites: pick the highest one as the uplink
+  up.sort((a, b) => b.el - a.el); const u0 = up[0];
+  dist[u0.i] = u0.d; push(u0.d, u0.i);
+  let best = Infinity, bestI = -1;
+  while (heap.length) {
+    const [d, i] = pop(); if (done[i]) continue; done[i] = 1;
+    if (d >= best) break;
+    if (tgt.has(i) && d + tgt.get(i) < best) { best = d + tgt.get(i); bestI = i; }
+    for (const j of (dyn ? sh.nbr[i].concat(dyn[i]) : sh.nbr[i])) { if (done[j]) continue; const nd = d + dss(pos, i, j); if (nd < dist[j]) { dist[j] = nd; prev[j] = i; push(nd, j); } }
+  }
+  if (bestI < 0) return { fail: 'no-path' };
+  const path = []; for (let k = bestI; k >= 0; k = prev[k]) path.unshift(k);
+  return { path, upEl: u0.el };
+}
+function pathKm(pos, path, src, dst) {
+  let km = dist3(pos, path[0], ecef(src.lat, src.lon)) + dist3(pos, path[path.length - 1], ecef(dst.lat, dst.lon));
+  for (let k = 1; k < path.length; k++) km += dss(pos, path[k - 1], path[k]);
+  return km;
+}
+// round trip: space path both ways + short gateway->datacentre fibre + radio/scheduling overhead + per-hop switching
+function rttMs(km, hops, overhead) { return 2 * km / C * 1000 + 2 * 40 / CF * 1000 + overhead + 2 * hops * 0.05; }
+// a 53° shell can't reach far-north/south servers: land at the nearest covered latitude, then fibre the rest
+const gwFor = d => Math.abs(d.lat) <= 56 ? d : { lat: Math.sign(d.lat) * 56, lon: d.lon };
+const gwExtraMs = d => { const g = gwFor(d); return g === d ? 0 : 2 * gcKm(g, d) * 1.3 / CF * 1000; };
+const floorMs = (a, b, alt) => 2 * (gcKm(a, b) * (RE + alt) / RE + 2 * alt) / C * 1000; // straight-line physics floor
+const fibreMs = (a, b) => 2 * gcKm(a, b) * 1.5 / CF * 1000 + 4; // typical terrestrial/subsea route, ~1.5x stretch
+if (typeof module !== 'undefined') module.exports = { makeConst, gwFor, gwExtraMs, dynLinks, makeShell, positions, route, pathKm, rttMs, gcKm, floorMs, fibreMs, visible };
+// ---- Ground network: subsea cables + terrestrial backbones (researched, Dec 2026)
+// nodes: [name, lat, lon, country, flags]  flags: p = Starlink PoP, g = gateway can land traffic here
+const FNODES = [
+  ['Cairns', -16.92, 145.77, 'AU', 'g'], ['Townsville', -19.26, 146.82, 'AU', 'g'], ['Brisbane', -27.47, 153.03, 'AU', 'pg'], ['Sunshine Coast', -26.65, 153.07, 'AU', 'g'],
+  ['Sydney', -33.87, 151.21, 'AU', 'pg'], ['Canberra', -35.28, 149.13, 'AU', 'g'], ['Melbourne', -37.81, 144.96, 'AU', 'pg'], ['Hobart', -42.88, 147.33, 'AU', 'pg'],
+  ['Adelaide', -34.93, 138.6, 'AU', 'g'], ['Perth', -31.95, 115.86, 'AU', 'pg'], ['Darwin', -12.46, 130.84, 'AU', 'pg'], ['Port Hedland', -20.31, 118.6, 'AU', 'g'],
+  ['Auckland', -36.85, 174.76, 'NZ', 'pg'], ['Suva', -18.14, 178.44, 'FJ', 'pg'], ['Guam', 13.44, 144.79, 'GU', 'pg'], ['Honolulu', 21.31, -157.86, 'US', 'pg'],
+  ['Christmas Island', -10.49, 105.62, 'CX', ''], ['Cocos Islands', -12.19, 96.83, 'CC', ''],
+  ['Singapore', 1.35, 103.82, 'SG', 'pg'], ['Jakarta', -6.21, 106.85, 'ID', 'pg'], ['Manila', 14.6, 120.98, 'PH', 'pg'], ['Hong Kong', 22.32, 114.17, 'HK', 'g'],
+  ['Taipei', 25.03, 121.57, 'TW', 'g'], ['Tokyo', 35.68, 139.69, 'JP', 'pg'], ['Osaka', 34.69, 135.5, 'JP', 'g'], ['Seoul', 37.57, 126.98, 'KR', 'pg'],
+  ['Chennai', 13.08, 80.27, 'IN', 'g'], ['Mumbai', 19.08, 72.88, 'IN', 'pg'], ['Muscat', 23.59, 58.41, 'OM', 'g'], ['Dubai', 25.2, 55.27, 'AE', 'g'],
+  ['Bahrain', 26.07, 50.56, 'BH', 'pg'], ['Djibouti', 11.59, 43.15, 'DJ', 'g'], ['Egypt (Suez)', 29.97, 32.55, 'EG', 'pg'], ['Istanbul', 41.01, 28.98, 'TR', 'g'],
+  ['Marseille', 43.3, 5.37, 'FR', 'g'], ['Paris', 48.86, 2.35, 'FR', 'pg'], ['Frankfurt', 50.11, 8.68, 'DE', 'pg'], ['London', 51.51, -0.13, 'GB', 'pg'],
+  ['Amsterdam', 52.37, 4.9, 'NL', 'pg'], ['Madrid', 40.42, -3.7, 'ES', 'pg'], ['Bilbao', 43.26, -2.93, 'ES', 'g'], ['Lisbon', 38.72, -9.14, 'PT', 'pg'],
+  ['Stockholm', 59.33, 18.07, 'SE', 'pg'], ['Warsaw', 52.23, 21.01, 'PL', 'pg'],
+  ['Seattle', 47.61, -122.33, 'US', 'pg'], ['Oregon', 45.84, -119.7, 'US', 'g'], ['San Jose', 37.34, -121.89, 'US', 'pg'], ['Los Angeles', 34.05, -118.24, 'US', 'pg'],
+  ['Phoenix', 33.45, -112.07, 'US', 'g'], ['Salt Lake City', 40.76, -111.89, 'US', 'g'], ['Denver', 39.74, -104.99, 'US', 'pg'], ['Dallas', 32.78, -96.8, 'US', 'pg'],
+  ['Chicago', 41.88, -87.63, 'US', 'pg'], ['Atlanta', 33.75, -84.39, 'US', 'pg'], ['Miami', 25.76, -80.19, 'US', 'pg'], ['Virginia', 39.04, -77.49, 'US', 'pg'],
+  ['Virginia Beach', 36.85, -75.98, 'US', 'g'], ['New York', 40.71, -74.0, 'US', 'pg'], ['Toronto', 43.65, -79.38, 'CA', 'pg'], ['Montreal', 45.5, -73.57, 'CA', 'pg'],
+  ['Fortaleza', -3.73, -38.52, 'BR', 'g'], ['São Paulo', -23.55, -46.63, 'BR', 'pg'], ['Buenos Aires', -34.6, -58.38, 'AR', 'pg'], ['Santiago', -33.45, -70.67, 'CL', 'pg'],
+  ['Cape Town', -33.92, 18.42, 'ZA', 'g'], ['Johannesburg', -26.2, 28.05, 'ZA', 'pg'], ['Durban', -29.86, 31.02, 'ZA', 'g'], ['Mombasa', -4.04, 39.67, 'KE', 'pg'], ['Lagos', 6.45, 3.4, 'NG', 'pg']
+].map(([name, lat, lon, cc, f]) => ({ name, lat, lon, cc, pop: f.includes('p'), gw: f.includes('g') }));
+// edges: [a, b, cable / backbone, route km (0 = straight line × stretch), kind s = subsea, t = terrestrial]
+const FEDGES = [
+  // Australian terrestrial backbones
+  ['Cairns', 'Townsville', 'Telstra/Vocus backbone', 0, 't'], ['Townsville', 'Brisbane', 'East coast backbone', 0, 't'], ['Brisbane', 'Sunshine Coast', 'Backbone', 0, 't'],
+  ['Brisbane', 'Sydney', 'East coast backbone', 0, 't'], ['Sydney', 'Canberra', 'Backbone', 0, 't'], ['Sydney', 'Melbourne', 'Backbone', 0, 't'], ['Canberra', 'Melbourne', 'Backbone', 0, 't'],
+  ['Melbourne', 'Hobart', 'Bass Strait 1/2 + Basslink', 0, 's'], ['Melbourne', 'Adelaide', 'Backbone', 0, 't'], ['Adelaide', 'Perth', 'Nullarbor backbone', 0, 't'],
+  ['Adelaide', 'Darwin', 'Adelaide–Darwin backbone', 0, 't'], ['Townsville', 'Darwin', 'Mt Isa backbone', 0, 't'], ['Perth', 'Port Hedland', 'Backbone', 0, 't'],
+  // Australian subsea
+  ['Sydney', 'Perth', 'INDIGO Central', 4850, 's'], ['Perth', 'Singapore', 'INDIGO West', 4600, 's'], ['Perth', 'Christmas Island', 'ASC', 0, 's'],
+  ['Christmas Island', 'Jakarta', 'ASC / DJSC', 0, 's'], ['Jakarta', 'Singapore', 'ASC / Echo / Bifrost', 0, 's'], ['Darwin', 'Port Hedland', 'North West Cable System', 2100, 's'],
+  ['Port Hedland', 'Christmas Island', 'DJSC spur', 0, 's'], ['Perth', 'Cocos Islands', 'Oman Australia Cable', 0, 's'], ['Cocos Islands', 'Muscat', 'Oman Australia Cable', 0, 's'],
+  ['Sydney', 'Auckland', 'TGA / Hawaiki / SC NEXT', 0, 's'], ['Sydney', 'Honolulu', 'Southern Cross / Endeavour / Hawaiki', 0, 's'], ['Auckland', 'Honolulu', 'Southern Cross / Hawaiki', 0, 's'],
+  ['Honolulu', 'San Jose', 'Southern Cross (Morro Bay)', 0, 's'], ['Honolulu', 'Oregon', 'Southern Cross / Hawaiki (Hillsboro)', 0, 's'], ['Honolulu', 'Los Angeles', 'SEA-US / Telstra Endeavour', 0, 's'],
+  ['Sydney', 'Suva', 'Southern Cross NEXT / Tabua', 0, 's'], ['Sunshine Coast', 'Suva', 'Tabua', 0, 's'], ['Suva', 'Los Angeles', 'Southern Cross NEXT / Tabua', 0, 's'],
+  ['Sydney', 'Guam', 'JGA South / AJC', 0, 's'], ['Sunshine Coast', 'Guam', 'JGA South', 0, 's'], ['Guam', 'Tokyo', 'JGA North / AJC', 0, 's'],
+  // Trans-Pacific
+  ['Guam', 'Los Angeles', 'Echo', 0, 's'], ['Guam', 'Honolulu', 'SEA-US', 0, 's'], ['Guam', 'Manila', 'SEA-US / Bifrost', 0, 's'], ['Guam', 'Singapore', 'Echo / Bifrost', 0, 's'],
+  ['Tokyo', 'Oregon', 'FASTER / NCP / JUNO', 0, 's'], ['Tokyo', 'Los Angeles', 'JUPITER / Unity', 0, 's'], ['Tokyo', 'Seattle', 'PC-1', 0, 's'],
+  ['Taipei', 'Los Angeles', 'PLCN', 0, 's'], ['Manila', 'San Jose', 'Bifrost', 0, 's'],
+  // Intra-Asia
+  ['Singapore', 'Hong Kong', 'APG / SJC / ADC', 0, 's'], ['Hong Kong', 'Taipei', 'APG / TPE', 0, 's'], ['Taipei', 'Tokyo', 'APG / FASTER', 0, 's'], ['Hong Kong', 'Tokyo', 'SJC2 / ADC', 0, 's'],
+  ['Manila', 'Hong Kong', 'APG / PLCN', 0, 's'], ['Manila', 'Singapore', 'APG / SJC2', 0, 's'], ['Tokyo', 'Osaka', 'Backbone', 0, 't'], ['Osaka', 'Seoul', 'KJCN / APCN-2', 1800, 's'],
+  ['Seoul', 'Tokyo', 'Busan–Fukuoka cables + backbones', 2400, 's'], ['Seoul', 'Hong Kong', 'APG / SJC2', 0, 's'],
+  // Asia – India – Middle East – Europe
+  ['Singapore', 'Chennai', 'SEA-ME-WE 4/5/6 / FLAG', 0, 's'], ['Singapore', 'Mumbai', 'SEA-ME-WE 6 / AAE-1 / FLAG', 0, 's'], ['Chennai', 'Mumbai', 'Backbone', 0, 't'],
+  ['Mumbai', 'Dubai', 'FALCON / IMEWE / MENA', 0, 's'], ['Mumbai', 'Muscat', 'SEA-ME-WE 6 / OAC', 0, 's'], ['Muscat', 'Dubai', 'Backbone', 0, 't'], ['Dubai', 'Bahrain', 'Al Khaleej / GBI', 0, 's'],
+  ['Mumbai', 'Djibouti', 'AAE-1 / SEA-ME-WE 5/6 / 2Africa', 0, 's'], ['Muscat', 'Djibouti', 'AAE-1 / 2Africa', 0, 's'], ['Djibouti', 'Egypt (Suez)', 'Red Sea cables', 0, 's'],
+  ['Egypt (Suez)', 'Marseille', 'SEA-ME-WE / AAE-1 / 2Africa', 0, 's'], ['Istanbul', 'Frankfurt', 'Balkan backbone', 0, 't'],
+  // Europe terrestrial
+  ['Marseille', 'Paris', 'Backbone', 0, 't'], ['Marseille', 'Frankfurt', 'Backbone', 0, 't'], ['Paris', 'Frankfurt', 'Backbone', 0, 't'], ['Paris', 'London', 'Backbone + Channel cables', 0, 't'],
+  ['London', 'Amsterdam', 'North Sea cables', 0, 's'], ['Amsterdam', 'Frankfurt', 'Backbone', 0, 't'], ['Frankfurt', 'Warsaw', 'Backbone', 0, 't'], ['Frankfurt', 'Stockholm', 'Backbone via Copenhagen', 0, 't'],
+  ['Amsterdam', 'Stockholm', 'Backbone', 0, 't'], ['Paris', 'Madrid', 'Backbone', 0, 't'], ['Madrid', 'Bilbao', 'Backbone', 0, 't'], ['Madrid', 'Lisbon', 'Backbone', 0, 't'], ['Warsaw', 'Stockholm', 'Baltic cables', 0, 's'],
+  // Trans-Atlantic
+  ['Virginia Beach', 'Bilbao', 'MAREA', 6600, 's'], ['Virginia Beach', 'Paris', 'Dunant', 0, 's'], ['New York', 'London', 'Grace Hopper / AEC-1 / TAT', 0, 's'], ['New York', 'Bilbao', 'Grace Hopper', 0, 's'],
+  ['Montreal', 'London', 'Amitié / Havfrue', 0, 's'],
+  // North America terrestrial
+  ['Seattle', 'Oregon', 'Backbone', 0, 't'], ['Oregon', 'San Jose', 'Backbone', 0, 't'], ['San Jose', 'Los Angeles', 'Backbone', 0, 't'], ['Los Angeles', 'Phoenix', 'Backbone', 0, 't'],
+  ['Phoenix', 'Dallas', 'Backbone', 0, 't'], ['San Jose', 'Salt Lake City', 'Backbone', 0, 't'], ['Los Angeles', 'Salt Lake City', 'Backbone', 0, 't'], ['Seattle', 'Salt Lake City', 'Backbone', 0, 't'],
+  ['Salt Lake City', 'Denver', 'Backbone', 0, 't'], ['Denver', 'Chicago', 'Backbone', 0, 't'], ['Denver', 'Dallas', 'Backbone', 0, 't'], ['Dallas', 'Chicago', 'Backbone', 0, 't'],
+  ['Dallas', 'Atlanta', 'Backbone', 0, 't'], ['Atlanta', 'Miami', 'Backbone', 0, 't'], ['Atlanta', 'Virginia', 'Backbone', 0, 't'], ['Chicago', 'Atlanta', 'Backbone', 0, 't'],
+  ['Chicago', 'New York', 'Backbone', 0, 't'], ['Chicago', 'Toronto', 'Backbone', 0, 't'], ['Toronto', 'Montreal', 'Backbone', 0, 't'], ['Montreal', 'New York', 'Backbone', 0, 't'],
+  ['New York', 'Virginia', 'Backbone', 0, 't'], ['Virginia', 'Virginia Beach', 'Backbone', 0, 't'], ['Seattle', 'Chicago', 'Northern backbone', 0, 't'],
+  // South America
+  ['Miami', 'Fortaleza', 'Monet / AMX-1', 0, 's'], ['Fortaleza', 'São Paulo', 'Monet / coastal', 0, 's'], ['New York', 'São Paulo', 'Seabras-1', 10800, 's'], ['Virginia Beach', 'São Paulo', 'Firmina', 0, 's'],
+  ['São Paulo', 'Buenos Aires', 'Firmina / backbone', 0, 's'], ['Buenos Aires', 'Santiago', 'Trans-Andes backbone', 0, 't'], ['Los Angeles', 'Santiago', 'Curie', 10500, 's'], ['Fortaleza', 'Lisbon', 'EllaLink', 6200, 's'],
+  ['Miami', 'Santiago', 'SAm-1 / Pacific coast', 0, 's'],
+  // Africa
+  ['Cape Town', 'Johannesburg', 'Backbone', 0, 't'], ['Durban', 'Johannesburg', 'Backbone', 0, 't'], ['Cape Town', 'Lisbon', 'Equiano / WACS / 2Africa', 0, 's'], ['Cape Town', 'Lagos', 'WACS / Equiano / 2Africa', 0, 's'],
+  ['Lagos', 'Lisbon', 'MainOne / Equiano', 0, 's'], ['Durban', 'Mombasa', 'EASSy / SEACOM / 2Africa', 0, 's'], ['Mombasa', 'Djibouti', 'EASSy / 2Africa', 0, 's'], ['Mombasa', 'Mumbai', 'SEACOM / TEAMS', 0, 's'],
+  ['Cape Town', 'London', 'WACS', 0, 's']
+];
+const HOPKM = 15; // each laser hop's switching delay (~0.05 ms) costs the same as 15 km of light, so the search minimises true latency
+const STRETCH = { s: 1.27, t: 1.3 }, HOPMS = 1.0, LASTMILE = 2;
+const FIDX = new Map(FNODES.map((n, i) => [n.name, i]));
+// all-pairs shortest round-trip times (ms) over the cable graph, plus next hop for drawing the path
+const FN = FNODES.length, FIB = new Float64Array(FN * FN).fill(Infinity), FNX = new Int16Array(FN * FN).fill(-1), FEDGE = [];
+(function buildFibre() {
+  for (let i = 0; i < FN; i++) { FIB[i * FN + i] = 0; FNX[i * FN + i] = i; }
+  for (const [a, b, label, km, kind] of FEDGES) {
+    const i = FIDX.get(a), j = FIDX.get(b); if (i == null || j == null) continue;
+    const L = km || gcKm(FNODES[i], FNODES[j]) * STRETCH[kind], ms = 2 * L / CF * 1000 + HOPMS;
+    FEDGE.push({ i, j, label, km: L, kind });
+    if (ms < FIB[i * FN + j]) { FIB[i * FN + j] = FIB[j * FN + i] = ms; FNX[i * FN + j] = j; FNX[j * FN + i] = i; }
+  }
+  for (let k = 0; k < FN; k++) for (let i = 0; i < FN; i++) { const ik = FIB[i * FN + k]; if (ik === Infinity) continue; for (let j = 0; j < FN; j++) { const v = ik + FIB[k * FN + j]; if (v < FIB[i * FN + j]) { FIB[i * FN + j] = v; FNX[i * FN + j] = FNX[i * FN + k]; } } }
+})();
+const fibreRtt = (i, j) => FIB[i * FN + j] + LASTMILE;
+function fibrePath(i, j) { const out = [i]; let k = i, g = 0; while (k !== j && g++ < 60) { k = FNX[k * FN + j]; if (k < 0) break; out.push(k); } return out; }
+function edgeLabel(i, j) { const e = FEDGE.find(e => (e.i === i && e.j === j) || (e.i === j && e.j === i)); return e ? e.label : ''; }
+const nearestNode = (p, filt) => { let b = -1, bd = Infinity; FNODES.forEach((n, i) => { if (filt && !filt(n)) return; const d = gcKm(p, n); if (d < bd) { bd = d; b = i; } }); return b; };
+// the Starlink PoP a dish is homed to: nearest PoP in its own country, else the nearest anywhere
+function homePop(p) { const cc = FNODES[nearestNode(p)].cc; const i = nearestNode(p, n => n.pop && n.cc === cc); return i >= 0 ? i : nearestNode(p, n => n.pop); }
+
+// ---- Hybrid routing: V3 mesh wherever possible, ground station + fibre wherever it isn't
+// full Dijkstra over the laser mesh from the highest satellite above a ground point
+function meshFrom(sh, pos, dyn, p, minEl) {
+  const up = visible(sh, pos, p, minEl); if (!up.length) return null;
+  up.sort((a, b) => b.el - a.el); const u0 = up[0], N = sh.N;
+  const dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), done = new Uint8Array(N), heap = [];
+  const push = (d, i) => { heap.push([d, i]); let k = heap.length - 1; while (k) { const q = (k - 1) >> 1; if (heap[q][0] <= heap[k][0]) break; [heap[q], heap[k]] = [heap[k], heap[q]]; k = q; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+  dist[u0.i] = u0.d; push(u0.d, u0.i);
+  const adj = dyn ? (dyn.adj || (dyn.adj = sh.nbr.map((a, i) => a.concat(dyn[i])))) : sh.nbr;
+  while (heap.length) { const [d, i] = pop(); if (done[i]) continue; done[i] = 1; const a = adj[i], ix = i * 3; for (let k = 0; k < a.length; k++) { const j = a[k]; if (done[j]) continue; const jx = j * 3, dx = pos[ix] - pos[jx], dy = pos[ix + 1] - pos[jx + 1], dz = pos[ix + 2] - pos[jx + 2], nd = d + Math.sqrt(dx * dx + dy * dy + dz * dz) + HOPKM; if (nd < dist[j]) { dist[j] = nd; prev[j] = i; push(nd, j); } } }
+  // for every ground node that can land traffic: best satellite above it and the space km to get there
+  const siteKm = new Float64Array(FN).fill(Infinity), siteSat = new Int32Array(FN).fill(-1), sm = Math.sin(minEl * D2R);
+  const lam = Math.acos(RE * Math.cos(minEl * D2R) / sh.r) - minEl * D2R, cosLam = Math.cos(lam) * sh.rmin * 0.9999;
+  for (let n = 0; n < FN; n++) {
+    if (!FNODES[n].gw) continue; const g = ecef(FNODES[n].lat, FNODES[n].lon), ux = g[0] / RE, uy = g[1] / RE, uz = g[2] / RE;
+    for (let s = 0; s < N; s++) {
+      if (dist[s] === Infinity) continue; const sx = s * 3, dot = pos[sx] * ux + pos[sx + 1] * uy + pos[sx + 2] * uz; if (dot < cosLam) continue;
+      const vx = pos[sx] - g[0], vy = pos[sx + 1] - g[1], vz = pos[sx + 2] - g[2], d = Math.sqrt(vx * vx + vy * vy + vz * vz);
+      if ((vx * ux + vy * uy + vz * uz) / d < sm) continue; const v = dist[s] + d; if (v < siteKm[n]) { siteKm[n] = v; siteSat[n] = s; }
+    }
+  }
+  return { up: u0.i, prev, siteKm, siteSat };
+}
+const satChain = (m, s) => { const out = []; for (let k = s; k >= 0; k = m.prev[k]) out.unshift(k); return out; };
+// best way down from a mesh: land at node n, then fibre to destination node d
+function bestLanding(m, d) {
+  let best = Infinity, bn = -1;
+  for (let n = 0; n < FN; n++) { if (m.siteKm[n] === Infinity) continue; const v = 2 * m.siteKm[n] / C * 1000 + fibreRtt(n, d); if (v < best) { best = v; bn = n; } }
+  return bn < 0 ? null : { n: bn, ms: best };
+}
+// Full route from a dish at p to destination node d. Returns a list of legs and the round trip (ms, before dish radio delay).
+// opts.domestic: traffic must come down at the home PoP's ground station before going overseas.
+function planRoute(sh, pos, dyn, p, d, minEl, opts, cache = {}) {
+  const legs = [], hp = homePop(p);
+  const meshS = cache.s !== undefined ? cache.s : (cache.s = meshFrom(sh, pos, dyn, p, minEl));
+  const meshHP = () => cache.p !== undefined ? cache.p : (cache.p = meshFrom(sh, pos, dyn, FNODES[hp], minEl));
+  const legacy = () => { // no V3 above the dish: today's bent pipe to the home PoP
+    const km = gcKm(p, FNODES[hp]); legs.push({ t: 'legacy', from: p, to: hp, km }); return 2 * (km * 1.1 + 1100) / C * 1000 + 6;
+  };
+  const meshLegs = (m, from, landN) => { const chain = satChain(m, m.siteSat[landN]); legs.push({ t: 'space', from, chain, to: landN, hops: chain.length - 1 }); return 2 * m.siteKm[landN] / C * 1000 + (chain.length - 1) * 0.1; };
+  const fibreLeg = (a, b) => { legs.push({ t: 'fibre', nodes: fibrePath(a, b) }); return fibreRtt(a, b); };
+  let ms = 0;
+  if (opts && opts.domestic) {
+    // up from the dish, down at the home PoP ground station
+    if (meshS && meshS.siteKm[hp] < Infinity) ms += meshLegs(meshS, p, hp); else ms += legacy();
+    ms += 2; // PoP / lawful-intercept handling
+    const meshP = meshHP(), L = meshP && bestLanding(meshP, d);
+    if (L && L.ms < fibreRtt(hp, d)) { ms += meshLegs(meshP, FNODES[hp], L.n) + fibreLeg(L.n, d); } else ms += fibreLeg(hp, d);
+    return { legs, ms, hp, extra: 2 };
+  }
+  const L = meshS && bestLanding(meshS, d);
+  if (L) { ms += meshLegs(meshS, p, L.n) + fibreLeg(L.n, d); return { legs, ms, hp }; }
+  ms += legacy();
+  const meshP = meshHP(), L2 = meshP && bestLanding(meshP, d);
+  if (L2 && L2.ms < fibreRtt(hp, d)) ms += meshLegs(meshP, FNODES[hp], L2.n) + fibreLeg(L2.n, d); else ms += fibreLeg(hp, d);
+  return { legs, ms, hp };
+}
+// space km of a planned route at the satellites' current positions (for live drift within a 15 s period)
+function routeMs(pos, plan) {
+  let ms = 0;
+  for (const l of plan.legs) {
+    if (l.t === 'space') { let km = dist3(pos, l.chain[0], ecef(l.from.lat, l.from.lon)) + dist3(pos, l.chain[l.chain.length - 1], ecef(FNODES[l.to].lat, FNODES[l.to].lon)); for (let k = 1; k < l.chain.length; k++) km += dss(pos, l.chain[k - 1], l.chain[k]); ms += 2 * km / C * 1000 + l.hops * 0.1; }
+    else if (l.t === 'fibre') { for (let k = 1; k < l.nodes.length; k++) ms += FIB[l.nodes[k - 1] * FN + l.nodes[k]]; ms += LASTMILE; }
+    else ms += 2 * (l.km * 1.1 + 1100) / C * 1000 + 6;
+  }
+  return ms + (plan.extra || 0);
+}
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script>window.echarts={registerMap:function(n,g){window.__world=g}};</script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@4.9.0/map/js/world.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// [region, name, lat, lon, typical Sydney fibre RTT today in ms (rough)]
+const SERVERS = [
+  ['Oceania', 'Sydney', -33.87, 151.21, 2], ['Oceania', 'Melbourne', -37.81, 144.96, 12], ['Oceania', 'Auckland', -36.85, 174.76, 25],
+  ['East & Southeast Asia', 'Singapore', 1.35, 103.82, 92], ['East & Southeast Asia', 'Jakarta', -6.21, 106.85, 105], ['East & Southeast Asia', 'Manila', 14.6, 120.98, 145], ['East & Southeast Asia', 'Hong Kong', 22.32, 114.17, 120],
+  ['East & Southeast Asia', 'Taipei', 25.03, 121.57, 130], ['East & Southeast Asia', 'Tokyo', 35.68, 139.69, 105], ['East & Southeast Asia', 'Osaka', 34.69, 135.5, 115], ['East & Southeast Asia', 'Seoul', 37.57, 126.98, 135],
+  ['South Asia', 'Mumbai', 19.08, 72.88, 150], ['South Asia', 'Chennai', 13.08, 80.27, 140], ['Middle East', 'Dubai', 25.2, 55.27, 185],
+  ['Middle East', 'Bahrain', 26.07, 50.56, 190],
+  ['North America', 'Seattle', 47.61, -122.33, 160], ['North America', 'Oregon', 45.84, -119.7, 155], ['North America', 'San Jose', 37.34, -121.89, 140],
+  ['North America', 'Los Angeles', 34.05, -118.24, 140], ['North America', 'Phoenix', 33.45, -112.07, 160], ['North America', 'Salt Lake City', 40.76, -111.89, 165],
+  ['North America', 'Denver', 39.74, -104.99, 170], ['North America', 'Dallas', 32.78, -96.8, 175], ['North America', 'Chicago', 41.88, -87.63, 190],
+  ['North America', 'Atlanta', 33.75, -84.39, 195], ['North America', 'Miami', 25.76, -80.19, 205], ['North America', 'Virginia', 39.04, -77.49, 200],
+  ['North America', 'New York', 40.71, -74.0, 205], ['North America', 'Toronto', 43.65, -79.38, 205], ['North America', 'Montreal', 45.5, -73.57, 215],
+  ['South America', 'São Paulo', -23.55, -46.63, 300], ['South America', 'Santiago', -33.45, -70.67, 305], ['South America', 'Buenos Aires', -34.6, -58.38, 320],
+  ['Africa', 'Johannesburg', -26.2, 28.05, 280], ['Africa', 'Cape Town', -33.92, 18.42, 290],
+  ['Europe', 'London', 51.51, -0.13, 260], ['Europe', 'Amsterdam', 52.37, 4.9, 265], ['Europe', 'Frankfurt', 50.11, 8.68, 255], ['Europe', 'Paris', 48.86, 2.35, 260],
+  ['Europe', 'Madrid', 40.42, -3.7, 270], ['Europe', 'Stockholm', 59.33, 18.07, 290], ['Europe', 'Warsaw', 52.23, 21.01, 285], ['Europe', 'Istanbul', 41.01, 28.98, 280]
+].map(([region, name, lat, lon, syd]) => ({ region, name, lat, lon, syd }));
+const REGIONS = [...new Set(SERVERS.map(s => s.region))];
+const AU = [['Cairns', -16.92, 145.77], ['Brisbane', -27.47, 153.03], ['Sydney', -33.87, 151.21], ['Melbourne', -37.81, 144.96], ['Adelaide', -34.93, 138.6],
+  ['Perth', -31.95, 115.86], ['Darwin', -12.46, 130.84], ['Hobart', -42.88, 147.33], ['Canberra', -35.28, 149.13]].map(([name, lat, lon]) => ({ name, lat, lon, region: 'Oceania', au: 1 }));
+// starting points: Australian cities, then every server location
+const LOCS = AU.concat(SERVERS.filter(s => !AU.some(a => a.name === s.name)));
+const SYD = AU[2];
+// V3 build-out: launched counts, SpaceX's stated milestones, FCC-approved shells and the Gen3 application
+const WK = (P, S, F, inc, alt) => ({ P, S, F, inc, alt });
+const SHELLS = [
+  { id: 'f14', label: '26', sub: 'Sep 2026', note: 'Starship Flight 14 (28 Sep 2026): first 26 V3s.', shells: [WK(1, 26, 0, 53, 350)], cap: 1, n: 36 },
+  { id: 'now', label: '52', sub: 'Today', note: 'Flight 15 (13 Nov 2026) added 26 more: 52 V3s in orbit now.', shells: [WK(2, 26, 1, 53, 350)], cap: 1, n: 36 },
+  { id: 'few', label: '~300', sub: 'Mid-2027', note: 'Shotwell: a "few hundred" V3s by mid-2027 before users really feel it.', shells: [WK(12, 25, 5, 53, 350)], cap: .85, n: 36 },
+  { id: 'mid', label: '~1,000', sub: '2027', note: 'SpaceX: ~1,000 V3s is the critical mass for big improvements (targeted around Q2–mid 2027).', shells: [WK(32, 32, 17, 53, 350)], cap: .7, n: 36 },
+  { id: 'full', label: '~4,000', sub: 'End 2027?', note: 'My estimate if Starship hits weekly, then twice-weekly flights in 2027 at up to ~60 V3s each.', shells: [WK(72, 56, 17, 53, 350)], cap: .45, n: 36 },
+  { id: 'fcc', label: '15,000', sub: 'FCC limit', note: 'FCC-approved Gen2 total (Jan 2026), spread over its low shells: 340 km/53°, 345/48°, 350/38°, 355/43°, 360/96.9° (polar).', shells: [WK(80, 50, 17, 53, 340), WK(60, 50, 13, 48, 345), WK(50, 50, 11, 38, 350), WK(60, 50, 13, 43, 355), WK(50, 50, 11, 96.9, 360)], cap: .3, n: 18 },
+  { id: 'gen3', label: '100,000', sub: 'Gen3 plan', note: 'SpaceX\'s Jul 2026 FCC application, 320–480 km at various inclinations (Musk: ">100k V3/V4/V5"). Heavy: runs at 1× speed. The separate 1-million "Starmind" filing is for AI computing, not internet, so it isn\'t simulated.', shells: [WK(150, 200, 31, 53, 330), WK(125, 200, 27, 43, 350), WK(100, 150, 21, 33, 370), WK(100, 150, 21, 70, 400), WK(100, 150, 21, 97, 450)], cap: .2, n: 6 }
+];
+const SPEEDS = [1, 10, 60, 300];
+const OPP = [['NA East', 'New York'], ['Frankfurt', 'Frankfurt'], ['Singapore', 'Singapore']];
+// weather: [label, extra loss %, extra jitter σ ms, extra latency ms, outage chance per 15 s period]
+const WX = [['Clear', 0, 0, 0, 0], ['Cloudy', .05, .3, 0, 0], ['Light rain', .3, 1, .5, 0], ['Heavy rain', 2, 4, 3, .01], ['Tropical storm', 8, 10, 8, .08]];
+const cableLines = { type: 'MultiLineString', coordinates: FEDGE.map(e => [[FNODES[e.i].lon, FNODES[e.i].lat], [FNODES[e.j].lon, FNODES[e.j].lat]]) };
+const LAYERS = [['cables', 'Fibre cables'], ['land', 'Land'], ['borders', 'Country outlines'], ['grid', 'Grid'], ['sats', 'Satellites'], ['links', 'Laser links'], ['servers', 'All servers'], ['labels', 'Names']];
+const PRESETS = [['Measured today', { ov: 10, jit: 1.7, spk: 74, load: 'off', wxA: 0, wxB: 0, home: 'eth', obs: '0' }],
+  ['Best case', { ov: 6, jit: .5, spk: 0, load: 'off', wxA: 0, wxB: 0, home: 'eth', obs: '0' }],
+  ['Friday night ranked', { ov: 10, jit: 1.7, spk: 74, load: 'peak', wxA: 0, wxB: 0, home: 'eth', obs: '0' }],
+  ['Wet season storm', { ov: 10, jit: 1.7, spk: 74, load: 'peak', wxA: 4, wxB: 0, home: 'eth', obs: '0' }],
+  ['Netflix on, Wi-Fi', { ov: 10, jit: 1.7, spk: 74, load: 'bloat', wxA: 0, wxB: 0, home: 'wifi', obs: '1' }]];
+const MINEL = 25, SLOT = 15, TICK = 0.05, BASELOSS = .36;
+let st = { srv: SERVERS.findIndex(s => s.name === 'Los Angeles'), loc: 0, dom: 0, oppNet: ['fibre', 'fibre', 'fibre'], oppShow: null, shell: 'full', speed: 10, ...PRESETS[0][1], lay: { cables: 0, land: 1, borders: 1, grid: 1, sats: 1, links: 0, servers: 1, labels: 1 } };
+try { const s = JSON.parse(localStorage.getItem('v3sim7') || '{}'); Object.assign(st, s, { lay: { ...st.lay, ...(s.lay || {}) } }); } catch (e) {}
+const save = () => { try { localStorage.setItem('v3sim4', JSON.stringify(st)); } catch (e) {} };
+
+// today: from Australia = Starlink to an Australian PoP + Sydney's cables; elsewhere = ordinary fibre between the two
+// today's Starlink: bent pipe to the dish's home PoP (+ ~10 ms radio), then the real cable network
+const nodeOf = p => FIDX.has(p.name) ? FIDX.get(p.name) : nearestNode(p);
+const todayMs = (loc, s) => { const hp = homePop(loc), km = gcKm(loc, FNODES[hp]); return 2 * (km * 1.1 + 1100) / C * 1000 + 6 + 10 + fibreRtt(hp, nodeOf(s)); };
+const oppMs = (o, s) => fibreRtt(nodeOf(o), nodeOf(s)) + 2;
+const shellDef = () => SHELLS.find(x => x.id === st.shell) || SHELLS[4];
+const effSpeed = () => sh && sh.N > 50000 ? 1 : st.speed;
+
+// ---- per-tick conditions model
+const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+const expo = m => -Math.log(1 - Math.random()) * m;
+function condParams() {
+  const a = WX[st.wxA], b = WX[st.wxB], wifi = st.home === 'wifi';
+  return { cap: shellDef().cap, loss: (BASELOSS + a[1] + b[1] * .5) / 100, sig: Math.hypot(st.jit, a[2], b[2] * .5, wifi ? 2.5 : 0), wLat: a[3] + b[3] * .5,
+    pOutW: a[4] + b[4] * .5, pOutObs: [0, .05, .25][+st.obs], wifi, spk: st.spk, load: st.load };
+}
+function queue(c) {
+  switch (c.load) {
+    case 'peak': return expo(5 * c.cap) + (Math.random() < .03 ? 15 + expo(15) * c.cap : 0);
+    case 'bloat': return 40 + expo(80);
+    case 'sqm': return 4 + expo(6);
+    default: return expo(.8 * c.cap);
+  }
+}
+// outage windows for one 15 s period: [start, end] seconds into the period, or null
+function slotOutage(c) {
+  const w = [];
+  if (Math.random() < c.pOutObs) w.push([0, .5 + Math.random() * 1.5]);
+  if (Math.random() < c.pOutW) { const s = Math.random() * 13; w.push([s, s + 1 + Math.random() * 3]); }
+  return w;
+}
+let qs = 0;
+function tickMs(base, tIn, outs, c) {
+  for (const [a, b] of outs) if (tIn >= a && tIn < b) return null;
+  if (Math.random() < c.loss) return null;
+  qs = qs * .92 + queue(c) * .08; // queues fill and drain over a few ticks, not independently
+  let ms = base + gauss() * c.sig + c.wLat + qs;
+  if (tIn < .14) ms += c.spk * (1 - tIn / .14);
+  else if (tIn > SLOT - .075) ms += c.spk * .4 * ((tIn - (SLOT - .075)) / .075);
+  if (c.wifi && Math.random() < .02) ms += 10 + Math.random() * 20;
+  return Math.max(base * .97, ms);
+}
+// Minecraft runs at 20 ticks/s: under 50 ms = 1 tick, 50–99 = 2, 100–149 = 3, 150–199 = 4 ...
+const tickOf = ms => Math.floor(ms / 50) + 1;
+const TCOL = ['', '#5fd08a', '#3aa0d8', '#f2c14e', '#f07a3a', '#d93a7a'], tcol = n => TCOL[Math.min(5, n)];
+function summarize(v, total) {
+  const ok = v.filter(x => x != null).sort((a, b) => a - b);
+  if (!ok.length) return null;
+  let j = 0, n = 0; for (let k = 1; k < v.length; k++) if (v[k] != null && v[k - 1] != null) { j += Math.abs(v[k] - v[k - 1]); n++; }
+  const med = ok[ok.length >> 1]; let sp = 0, inSpike = false;
+  for (const x of v) { const s = x != null && x > med + 25; if (s && !inSpike) sp++; inSpike = s; }
+  return { med, p99: ok[Math.min(ok.length - 1, Math.floor(ok.length * .99))], p1: ok[Math.floor(ok.length * .01)], jit: n ? j / n : 0, loss: 1 - ok.length / total,
+    tk: ok.reduce((a, x) => { a[Math.min(5, tickOf(x))]++; return a; }, [0, 0, 0, 0, 0, 0]).map(c => c / ok.length), tmax: tickOf(ok[ok.length - 1]), spm: sp / (v.length * TICK / 60) };
+}
+
+// ---- controls
+$('selServer').innerHTML = REGIONS.map(r => `<optgroup label="${esc(r)}">` + SERVERS.map((s, i) => s.region === r ? `<option value="${i}">${esc(s.name)}</option>` : '').join('') + '</optgroup>').join('');
+$('selLoc').innerHTML = REGIONS.map(r => `<optgroup label="${esc(r)}">` + LOCS.map((s, i) => s.region === r ? `<option value="${i}">${esc(s.name)}</option>` : '').join('') + '</optgroup>').join('');
+$('swap').onclick = () => { const a = LOCS[st.loc], b = SERVERS[st.srv], ni = LOCS.findIndex(l => l.name === b.name), nj = SERVERS.findIndex(x => x.name === a.name); if (ni < 0 || nj < 0) return; st.loc = ni; st.srv = nj; reset(); };
+$('segShell').innerHTML = SHELLS.map(s => `<button type="button" data-v="${s.id}"><b>${esc(s.label)}</b><small>${esc(s.sub)}</small></button>`).join('');
+$('segSpeed').innerHTML = SPEEDS.map(v => `<button type="button" data-v="${v}">${v}×</button>`).join('');
+$('wxA').innerHTML = $('wxB').innerHTML = WX.map((w, i) => `<option value="${i}">${w[0]}</option>`).join('');
+$('presets').innerHTML = PRESETS.map((p, i) => `<button type="button" data-i="${i}">${esc(p[0])}</button>`).join('');
+$('layers').innerHTML = LAYERS.map(([k, l]) => `<button type="button" data-k="${k}">${l}</button>`).join('');
+function syncCtl() {
+  $('selServer').value = st.srv; $('selLoc').value = st.loc;
+  for (const k of ['ov', 'jit', 'spk', 'load', 'wxA', 'wxB', 'home', 'obs']) $(k).value = st[k];
+  $('ovVal').textContent = st.ov + ' ms'; $('jitVal').textContent = (+st.jit).toFixed(1) + ' ms'; $('spkVal').textContent = st.spk ? st.spk + ' ms' : 'off';
+  $('dom').checked = !!st.dom;
+  $('swap').disabled = !SERVERS.some(x => x.name === LOCS[st.loc].name);
+  for (const b of $('segShell').children) b.setAttribute('aria-pressed', b.dataset.v === st.shell);
+  for (const b of $('segSpeed').children) b.setAttribute('aria-pressed', +b.dataset.v === st.speed);
+  for (const b of $('layers').children) b.setAttribute('aria-pressed', !!st.lay[b.dataset.k]);
+}
+let condTimer = 0;
+const condChanged = () => { syncCtl(); save(); clearTimeout(condTimer); condTimer = setTimeout(() => { renderTable(); renderOpp(); }, 150); };
+$('selServer').onchange = e => { st.srv = +e.target.value; st.oppShow = null; renderOpp(); newRoute(true); renderTable(); save(); };
+$('selLoc').onchange = e => { st.loc = +e.target.value; st.oppShow = null; reset(); };
+$('segShell').onclick = e => { const b = e.target.closest('button'); if (b) { st.shell = b.dataset.v; reset(); } };
+$('segSpeed').onclick = e => { const b = e.target.closest('button'); if (b) { st.speed = +b.dataset.v; syncCtl(); save(); } };
+$('layers').onclick = e => { const b = e.target.closest('button'); if (b) { st.lay[b.dataset.k] = st.lay[b.dataset.k] ? 0 : 1; syncCtl(); save(); } };
+$('layers').addEventListener('pointerdown', e => e.stopPropagation());
+$('presets').onclick = e => { const b = e.target.closest('button'); if (b) { Object.assign(st, PRESETS[+b.dataset.i][1]); condChanged(); } };
+$('dom').onchange = e => { st.dom = e.target.checked ? 1 : 0; syncCtl(); save(); newRoute(true); startWorker(); };
+for (const k of ['ov', 'jit', 'spk']) $(k).oninput = e => { st[k] = +e.target.value; condChanged(); };
+for (const k of ['load', 'home', 'obs']) $(k).onchange = e => { st[k] = e.target.value; condChanged(); };
+for (const k of ['wxA', 'wxB']) $(k).onchange = e => { st[k] = +e.target.value; condChanged(); };
+
+// ---- simulation state
+let lastOB = '', oppPlan = null, sh, pos, dyn = null, t = 0, slot = -1, cur = null, hist = [], outs = [], cam = { lon: 0, lat: 0 }, follow = true, nextTick = 0;
+const src = () => LOCS[st.loc], dst = () => SERVERS[st.srv];
+function reset() {
+  const s = shellDef();
+  sh = makeConst(s.shells); pos = new Float64Array(sh.N * 3); positions(sh, t, pos); $('shellNote').textContent = s.note;
+  syncCtl(); save(); newRoute(true); startWorker();
+}
+function newRoute(clearHist) {
+  positions(sh, t, pos); dyn = dynLinks(sh, pos);
+  cur = planRoute(sh, pos, dyn, src(), nodeOf(dst()), MINEL, { domestic: st.dom });
+  oppPlan = null;
+  if (st.oppShow && st.oppShow[1] === st.srv) {
+    const k = st.oppShow[0], oi = FIDX.get(OPP[k][1]), on = FNODES[oi];
+    oppPlan = st.oppNet[k] === 'v3' ? planRoute(sh, pos, dyn, on, nodeOf(dst()), MINEL, { domestic: st.dom }) : { legs: [{ t: 'fibre', nodes: fibrePath(oi, nodeOf(dst())) }] };
+    oppPlan.from = oi;
+  }
+  outs = slotOutage(condParams());
+  if (clearHist) { hist = []; follow = true; nextTick = t; }
+  $('readLabel').textContent = src().name + ' → ' + dst().name;
+}
+function baseNow() { return cur ? { ms: routeMs(pos, cur) + st.ov } : null; }
+// plain-language description of the current route
+function describe(plan) {
+  const parts = [src().name + ' dish'];
+  for (const l of plan.legs) {
+    if (l.t === 'legacy') parts.push('today\'s satellites → ' + FNODES[l.to].name + ' ground station');
+    else if (l.t === 'space') parts.push((l.hops ? l.hops + ' laser hop' + (l.hops === 1 ? '' : 's') : 'one satellite') + ' → ' + FNODES[l.to].name + ' ground station');
+    else if (l.nodes.length > 1) { const cab = []; for (let k = 1; k < l.nodes.length; k++) { const c = edgeLabel(l.nodes[k - 1], l.nodes[k]); if (!cab.includes(c)) cab.push(c); } parts.push('fibre (' + cab.join(', ') + ') → ' + FNODES[l.nodes[l.nodes.length - 1]].name); }
+  }
+  return parts.join(' → ');
+}
+// where the round trip goes: space light-time, fibre, older satellites, laser switching, radio, conditions
+function breakdown(plan, med) {
+  const b = { space: 0, fibre: 0, legacy: 0, hop: 0, radio: st.ov, ground: plan.extra || 0 };
+  for (const l of plan.legs) {
+    if (l.t === 'space') { let km = dist3(pos, l.chain[0], ecef(l.from.lat, l.from.lon)) + dist3(pos, l.chain[l.chain.length - 1], ecef(FNODES[l.to].lat, FNODES[l.to].lon)); for (let k = 1; k < l.chain.length; k++) km += dss(pos, l.chain[k - 1], l.chain[k]); b.space += 2 * km / C * 1000; b.hop += l.hops * 0.1; }
+    else if (l.t === 'fibre') { for (let k = 1; k < l.nodes.length; k++) b.fibre += FIB[l.nodes[k - 1] * FN + l.nodes[k]]; b.fibre += LASTMILE; }
+    else b.legacy += 2 * (l.km * 1.1 + 1100) / C * 1000 + 6;
+  }
+  const base = b.space + b.fibre + b.legacy + b.hop + b.radio + b.ground; b.cond = Math.max(0, (med || base) - base);
+  return b;
+}
+const BK = [['space', 'Light through space', '#ff6b5a'], ['fibre', 'Fibre', '#ffc26b'], ['legacy', 'Older satellites', '#7d8a9b'], ['radio', 'Dish radio', '#5b7fa6'], ['hop', 'Laser switching', '#c86b5f'], ['ground', 'Ground station stop', '#b18cff'], ['cond', 'Queues, jitter, weather', '#3d4c60']];
+function renderBreakdown(b) {
+  const tot = BK.reduce((a, [k]) => a + b[k], 0) || 1;
+  $('bkBar').innerHTML = BK.filter(([k]) => b[k] > .05).map(([k, l, c]) => `<i style="width:${b[k] / tot * 100}%;background:${c}" title="${l}"></i>`).join('');
+  $('bkKey').innerHTML = BK.filter(([k]) => b[k] > .05).map(([k, l, c]) => `<span><i style="background:${c}"></i>${l} <b>${b[k] < 1 ? b[k].toFixed(1) : Math.round(b[k])} ms</b></span>`).join('');
+}
+const hops = plan => plan.legs.reduce((a, l) => a + (l.hops || 0), 0);
+
+// ---- globe drawing
+const cv = $('globe'), ctx = cv.getContext('2d'); let W = 0, H = 0, R = 0, baseR = 0, zoom = 1, land = null, borders = null, geoPath = null, proj = null;
+const ro = new ResizeObserver(() => { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; W = r.width; H = r.height; cv.width = W * d; cv.height = H * d; ctx.setTransform(d, 0, 0, d, 0, 0); baseR = Math.min(W, H * 1.05) * 0.4; R = baseR * zoom; });
+ro.observe(cv);
+function basis() {
+  const p = cam.lat * D2R, l = cam.lon * D2R;
+  return { f: [Math.cos(p) * Math.cos(l), Math.cos(p) * Math.sin(l), Math.sin(p)], e: [-Math.sin(l), Math.cos(l), 0], n: [-Math.sin(p) * Math.cos(l), -Math.sin(p) * Math.sin(l), Math.cos(p)] };
+}
+function P3(B, x, y, z) {
+  const a = (x * B.e[0] + y * B.e[1] + z * B.e[2]) / RE, b = (x * B.n[0] + y * B.n[1] + z * B.n[2]) / RE, d = x * B.f[0] + y * B.f[1] + z * B.f[2];
+  return [W / 2 + a * R, H / 2 + 18 - b * R, d > 0 || a * a + b * b > 1];
+}
+function centroid(ps) { const v = [0, 0, 0]; for (const p of ps) { const e = ecef(p.lat, p.lon); v[0] += e[0]; v[1] += e[1]; v[2] += e[2]; } const r = Math.hypot(...v) || 1; return { lat: Math.asin(v[2] / r) / D2R, lon: Math.atan2(v[1], v[0]) / D2R }; }
+function midpoint(a, b) {
+  const A = ecef(a.lat, a.lon), Bp = ecef(b.lat, b.lon), m = [A[0] + Bp[0], A[1] + Bp[1], A[2] + Bp[2]], r = Math.hypot(...m) || 1;
+  return { lat: Math.asin(m[2] / r) / D2R, lon: Math.atan2(m[1], m[0]) / D2R };
+}
+function label(x, y, text, col, size) {
+  ctx.font = `500 ${size}px "IBM Plex Sans",sans-serif`; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(6,8,12,.85)'; ctx.fillStyle = col;
+  ctx.strokeText(text, x, y); ctx.fillText(text, x, y);
+}
+function draw(now) {
+  if (!W) return;
+  ctx.clearRect(0, 0, W, H);
+  const B = basis(), L = st.lay, cx = W / 2, cy = H / 2 + 18;
+  const g = ctx.createRadialGradient(cx - R * .3, cy - R * .35, R * .1, cx, cy, R);
+  g.addColorStop(0, '#16233a'); g.addColorStop(1, '#0a111c');
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fillStyle = g; ctx.fill();
+  if (window.d3) {
+    proj = proj || d3.geoOrthographic().clipAngle(90); geoPath = geoPath || d3.geoPath(proj, ctx);
+    proj.rotate([-cam.lon, -cam.lat]).scale(R).translate([cx, cy]);
+    if (L.grid) { ctx.beginPath(); geoPath(d3.geoGraticule10()); ctx.strokeStyle = 'rgba(140,160,190,.08)'; ctx.lineWidth = 1; ctx.stroke(); }
+    if (land && L.land) { ctx.beginPath(); geoPath(land); ctx.fillStyle = '#22303f'; ctx.fill(); }
+    if (borders && L.borders) { ctx.beginPath(); geoPath(borders); ctx.strokeStyle = 'rgba(160,185,215,.38)'; ctx.lineWidth = .7; ctx.stroke(); }
+  }
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.strokeStyle = 'rgba(150,190,255,.18)'; ctx.lineWidth = 2; ctx.stroke();
+  const onPath = new Set(cur ? cur.legs.flatMap(l => l.chain || []) : []), scr = new Float32Array(sh.N * 2), vis = new Uint8Array(sh.N);
+  for (let i = 0; i < sh.N; i++) { const p = P3(B, pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); scr[i * 2] = p[0]; scr[i * 2 + 1] = p[1]; vis[i] = p[2] ? 1 : 0; }
+  if (L.links) {
+    ctx.beginPath();
+    for (let i = 0; i < sh.N; i++) { if (!vis[i]) continue; const nb = sh.nbr[i]; for (let k = 0; k < 4; k += 2) { const j = nb[k]; if (vis[j]) { ctx.moveTo(scr[i * 2], scr[i * 2 + 1]); ctx.lineTo(scr[j * 2], scr[j * 2 + 1]); } } }
+    ctx.strokeStyle = 'rgba(159,179,200,.13)'; ctx.lineWidth = .6; ctx.stroke();
+    if (dyn) { ctx.beginPath(); for (let i = 0; i < sh.N; i++) { if (!vis[i]) continue; for (const j of dyn[i]) if (j > i && vis[j]) { ctx.moveTo(scr[i * 2], scr[i * 2 + 1]); ctx.lineTo(scr[j * 2], scr[j * 2 + 1]); } } ctx.strokeStyle = 'rgba(255,190,120,.12)'; ctx.stroke(); }
+  }
+  if (L.sats) {
+    ctx.fillStyle = '#9fb3c8'; ctx.globalAlpha = .55; const dr = sh.N > 2000 ? 1.1 : 1.6;
+    for (let i = 0; i < sh.N; i++) if (vis[i] && !onPath.has(i)) ctx.fillRect(scr[i * 2] - dr, scr[i * 2 + 1] - dr, dr * 2, dr * 2);
+    ctx.globalAlpha = 1;
+  }
+  const s = src(), d = dst(), gs = ecef(s.lat, s.lon), gd = ecef(d.lat, d.lon);
+  const placed = [];
+  const free = (x, y, w, h) => { if (placed.some(r => x < r[0] + r[2] && x + w > r[0] && y < r[1] + r[3] && y + h > r[1])) return false; placed.push([x, y, w, h]); return true; };
+  for (const p of [gs, gd]) { const q = P3(B, ...p); if (q[2]) placed.push([q[0] + 6, q[1] - 22, 110, 18]); }
+  if (L.servers) for (const sv of SERVERS) {
+    if (sv === d || sv.name === s.name) continue; const q = P3(B, ...ecef(sv.lat, sv.lon)); if (!q[2]) continue;
+    ctx.beginPath(); ctx.arc(q[0], q[1], 2.6, 0, 7); ctx.fillStyle = 'rgba(233,238,244,.55)'; ctx.fill();
+    if (L.labels) { ctx.font = '500 11px "IBM Plex Sans",sans-serif'; const w = ctx.measureText(sv.name).width; if (free(q[0] + 5, q[1] - 6, w + 4, 13)) label(q[0] + 6, q[1] + 4, sv.name, 'rgba(233,238,244,.7)', 11); }
+  }
+  if (L.cables && window.d3) { ctx.beginPath(); geoPath(cableLines); ctx.strokeStyle = 'rgba(255,194,107,.22)'; ctx.lineWidth = .8; ctx.stroke(); }
+  const drawRoute = (plan, col, glow, gsLabel) => {
+    const pts = [], marks = [];
+    const G = n => P3(B, ...ecef(FNODES[n].lat, FNODES[n].lon));
+    for (const l of plan.legs) {
+      if (l.t === 'space') { pts.push(P3(B, ...ecef(l.from.lat, l.from.lon)).concat('s')); for (const i of l.chain) pts.push([scr[i * 2], scr[i * 2 + 1], vis[i], 's']); pts.push(G(l.to).concat('s')); marks.push(l.to); }
+      else if (l.t === 'legacy') { pts.push(P3(B, ...ecef(l.from.lat, l.from.lon)).concat('l')); pts.push(G(l.to).concat('l')); marks.push(l.to); }
+      else if (l.nodes.length > 1) {
+        for (let k = 0; k < l.nodes.length; k++) { if (k) { const a = FNODES[l.nodes[k - 1]], b = FNODES[l.nodes[k]], ip = window.d3 ? d3.geoInterpolate([a.lon, a.lat], [b.lon, b.lat]) : null; for (let q = 1; q < 12; q++) { if (!ip) break; const [lo, la] = ip(q / 12); pts.push(P3(B, ...ecef(la, lo)).concat('f')); } } pts.push(G(l.nodes[k]).concat('f')); }
+      }
+    }
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const [w, a] of [[7, .15], [2.2, 1]]) for (const k of ['s', 'f', 'l']) {
+      ctx.strokeStyle = `rgba(${col[k]},${a})`; ctx.lineWidth = w; ctx.setLineDash(k === 'l' && w < 3 ? [5, 5] : []); ctx.beginPath();
+      for (let q = 1; q < pts.length; q++) if (pts[q][3] === k && pts[q - 1][2] && pts[q][2] && !(pts[q - 1][3] !== k)) { ctx.moveTo(pts[q - 1][0], pts[q - 1][1]); ctx.lineTo(pts[q][0], pts[q][1]); }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.fillStyle = `rgba(${col.s},.9)`;
+    for (const l of plan.legs) if (l.t === 'space') for (const i of l.chain) if (vis[i]) { ctx.beginPath(); ctx.arc(scr[i * 2], scr[i * 2 + 1], 2.6, 0, 7); ctx.fill(); }
+    for (const n of marks) { const q = G(n); if (!q[2]) continue; ctx.fillStyle = `rgb(${col.f})`; ctx.fillRect(q[0] - 4, q[1] - 4, 8, 8); if (L.labels && gsLabel && FNODES[n].name !== d.name && FNODES[n].name !== s.name) label(q[0] + 8, q[1] + 14, FNODES[n].name + ' ground station', `rgb(${col.f})`, 11); }
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches && pts.length > 1) {
+      const segs = []; let tot = 0; for (let k = 1; k < pts.length; k++) { const Ls = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); segs.push(Ls); tot += Ls; }
+      let u = ((now / 1800) % 1) * tot;
+      for (let k = 0; k < segs.length; k++) { if (u <= segs[k]) { const a = pts[k], b = pts[k + 1], f = u / (segs[k] || 1); if (a[2] && b[2]) { ctx.beginPath(); ctx.arc(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, 4.5, 0, 7); ctx.fillStyle = '#fff'; ctx.shadowColor = glow; ctx.shadowBlur = 14; ctx.fill(); ctx.shadowBlur = 0; } break; } u -= segs[k]; }
+    }
+  };
+  if (oppPlan) drawRoute(oppPlan, { s: '177,140,255', f: '177,140,255', l: '177,140,255' }, '#b18cff', false);
+  if (cur) drawRoute(cur, { s: '255,107,90', f: '255,194,107', l: '159,179,200' }, '#ff6b5a', true);
+  if (oppPlan) { const on = FNODES[oppPlan.from], q = P3(B, ...ecef(on.lat, on.lon)); if (q[2]) { ctx.beginPath(); ctx.arc(q[0], q[1], 5, 0, 7); ctx.fillStyle = '#b18cff'; ctx.fill(); ctx.strokeStyle = '#06080c'; ctx.lineWidth = 2; ctx.stroke(); label(q[0] + 9, q[1] - 8, 'Opponent · ' + on.name, '#d7c6ff', 13); } }
+  for (const [p, name, col] of [[gs, s.name, '#ff6b5a'], [gd, d.name, '#ffffff']]) {
+    const q = P3(B, ...p); if (!q[2]) continue;
+    ctx.beginPath(); ctx.arc(q[0], q[1], 5, 0, 7); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = '#06080c'; ctx.lineWidth = 2; ctx.stroke();
+    if (L.labels) label(q[0] + 9, q[1] - 8, name, '#e9eef4', 13);
+  }
+}
+// drag to spin, wheel / pinch / buttons to zoom
+const ZMIN = .7, ZMAX = 8;
+function setZoom(z) { zoom = Math.max(ZMIN, Math.min(ZMAX, z)); R = baseR * zoom; $('zoomVal').textContent = zoom.toFixed(1) + '×'; }
+const ptrs = new Map(); let drag = null, pinch = null;
+$('fig').addEventListener('pointerdown', e => {
+  ptrs.set(e.pointerId, [e.clientX, e.clientY]); $('fig').setPointerCapture(e.pointerId); follow = false;
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: zoom }; drag = null; }
+  else { drag = { x: e.clientX, y: e.clientY, lon: cam.lon, lat: cam.lat }; $('fig').style.cursor = 'grabbing'; }
+});
+$('fig').addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return; ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pinch && ptrs.size === 2) { const [a, b] = [...ptrs.values()]; setZoom(pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / (pinch.d || 1)); return; }
+  if (!drag) return; const k = 90 / R; cam.lon = drag.lon - (e.clientX - drag.x) * k; cam.lat = Math.max(-85, Math.min(85, drag.lat + (e.clientY - drag.y) * k));
+});
+const up = e => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; if (!ptrs.size) { drag = null; $('fig').style.cursor = ''; } };
+$('fig').addEventListener('pointerup', up); $('fig').addEventListener('pointercancel', up);
+$('fig').addEventListener('wheel', e => { e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY * .0015)); }, { passive: false });
+$('zoom').addEventListener('pointerdown', e => e.stopPropagation());
+$('zoom').onclick = e => { const b = e.target.closest('button'); if (!b) return; const a = b.dataset.z; if (a === 'in') setZoom(zoom * 1.4); else if (a === 'out') setZoom(zoom / 1.4); else { setZoom(1); follow = true; } };
+
+// ---- readout
+function spark() {
+  const s = $('spark'), w = s.clientWidth, h = s.clientHeight, okv = hist.filter(p => p[1] != null).map(p => p[1]);
+  if (!w || !okv.length) { s.innerHTML = ''; return; }
+  const tmin = t - 90; let mn = Infinity, mx = -Infinity; for (const v of okv) { if (v < mn) mn = v; if (v > mx) mx = v; }
+  const lo = Math.max(0, Math.floor((mn - 5) / 50) * 50), hi = Math.max(lo + 50, Math.ceil((mx + 5) / 50) * 50);
+  const X = tt => (tt - tmin) / 90 * w, Y = v => h - 16 - (v - lo) / (hi - lo) * (h - 32);
+  let out = '';
+  const step = Math.max(1, Math.round((hi - lo) / 150)) * 50;
+  for (let v = lo; v <= hi; v += step) out += `<line x1="0" x2="${w}" y1="${Y(v)}" y2="${Y(v)}" stroke="#222b38"/><text x="${w - 2}" y="${Y(v) - 3}" fill="#8d99a8" font-size="11" text-anchor="end">${v} ms+ = ${v / 50 + 1} ticks</text>`;
+  // one column per pixel: min-max band so spikes stay visible
+  const cols = new Map();
+  for (const [tt, v] of hist) { const c = Math.round(X(tt)); const o = cols.get(c) || { mn: Infinity, mx: -Infinity, lost: 0 }; if (v == null) o.lost = 1; else { o.mn = Math.min(o.mn, v); o.mx = Math.max(o.mx, v); } cols.set(c, o); }
+  let d = '', lost = '';
+  for (const [c, o] of cols) { if (o.mx > -Infinity) d += `M${c},${Y(o.mn).toFixed(1)}V${(Y(o.mx) - .8).toFixed(1)}`; if (o.lost) lost += `M${c},${h - 14}v4`; }
+  out += `<path d="${d}" stroke="#ff6b5a" stroke-width="1.2" fill="none"/><path d="${lost}" stroke="#ffc26b" stroke-width="1.2"/>`;
+  out += `<text x="0" y="${h - 1}" fill="#8d99a8" font-size="11">last 90 s, every tick · yellow = lost packet</text>`;
+  s.innerHTML = out;
+}
+function readout() {
+  const b = baseNow(), recent = hist.filter(p => p[0] > t - 30), stat = summarize(recent.map(p => p[1]), recent.length || 1);
+  if (!b) {
+    for (const k of ['sFloor', 'sKm', 'ping', 'sMed', 'sJit', 'sP99', 'sP1', 'sLoss', 'sHops', 'sTmax', 'sSpm', 'sOne']) $(k).textContent = '--';
+    $('ticks').textContent = 'no laser path'; $('ticks').className = 'badge warn';
+    $('vsFibre').textContent = 'Today ≈ ' + Math.round(todayMs(src(), dst())) + ' ms';
+    $('msg').textContent = cur && cur.fail === 'none-overhead' ? 'No V3 satellite above you right now. Your dish would use the older V1.5/V2 satellites and ground stations.' : 'The V3 satellites can\'t link up end-to-end yet, so traffic falls back to ground stations and cables.';
+  } else {
+    const last = hist.slice(-6).map(p => p[1]).filter(v => v != null), nowMs = last.length ? last.reduce((a, c) => a + c, 0) / last.length : null;
+    $('ping').textContent = nowMs == null ? 'lost' : Math.round(nowMs);
+    const today = todayMs(src(), dst()), ref = stat ? stat.med : b.ms, typ = tickOf(ref);
+    // worst tick since the last refresh, so a single spike over a boundary always shows
+    const fresh = hist.filter(p => p[0] > lastReadT && p[1] != null).map(p => p[1]); lastReadT = t;
+    const nowT = fresh.length ? tickOf(Math.max(...fresh)) : null;
+    if (nowT != null) { $('ticks').textContent = `Now ${nowT} tick${nowT > 1 ? 's' : ''}`; $('ticks').style.background = tcol(nowT) + '33'; $('ticks').style.color = tcol(nowT); }
+    $('tkTyp').textContent = `Typical ${typ} tick${typ > 1 ? 's' : ''}`;
+    if (stat) {
+      $('tkBar').innerHTML = stat.tk.map((f, n) => n && f > .001 ? `<i style="width:${f * 100}%;background:${tcol(n)}" title="${n}${n === 5 ? '+' : ''} ticks"></i>` : '').join('');
+      $('tkKey').innerHTML = stat.tk.map((f, n) => n && f > .001 ? `<span><i style="background:${tcol(n)}"></i>${n}${n === 5 ? '+' : ''} tick${n > 1 ? 's' : ''} <b>${f < .01 ? '<1' : Math.round(f * 100)}%</b></span>` : '').join('');
+      $('sTmax').textContent = stat.tmax + ' ticks';
+    }
+    $('tape').innerHTML = hist.slice(-200).map(p => `<i style="background:${p[1] == null ? '#2a313b' : tcol(tickOf(p[1]))}"></i>`).join('');
+    $('vsFibre').textContent = (today - ref >= 0 ? Math.round(today - ref) + ' ms faster' : Math.round(ref - today) + ' ms slower') + ' than today';
+    $('sHops').textContent = hops(cur);
+    renderBreakdown(breakdown(cur, stat && stat.med));
+    { let km = 0; for (const l of cur.legs) { if (l.t === 'space') { km += dist3(pos, l.chain[0], ecef(l.from.lat, l.from.lon)) + dist3(pos, l.chain[l.chain.length - 1], ecef(FNODES[l.to].lat, FNODES[l.to].lon)); for (let k = 1; k < l.chain.length; k++) km += dss(pos, l.chain[k - 1], l.chain[k]); } else if (l.t === 'fibre') { for (let k = 1; k < l.nodes.length; k++) km += gcKm(FNODES[l.nodes[k - 1]], FNODES[l.nodes[k]]) * (FEDGE.find(e => (e.i === l.nodes[k - 1] && e.j === l.nodes[k]) || (e.j === l.nodes[k - 1] && e.i === l.nodes[k])) || { kind: 's' }).kind === 't' ? 1.3 : 1.27; } else km += l.km * 1.1 + 1100; }
+      $('sKm').textContent = Math.round(km).toLocaleString(); $('sFloor').textContent = Math.round(floorMs(src(), dst(), 350)) + ' ms'; }
+    if (oppPlan) { const k = st.oppShow[0], them = oppThem(k, st.srv); $('oppBadge').hidden = false; const ob = `<span>Opponent in ${esc(OPP[k][1])} (${st.oppNet[k] === 'v3' ? 'Starlink V3' : 'fibre'}): <b>${them ? Math.round(them) + ' ms' : '…'}</b>${them && stat ? ` · ${stat.med - them > 0 ? 'they\'re ' + Math.round(stat.med - them) + ' ms lower' : 'you\'re ' + Math.round(them - stat.med) + ' ms lower'}` : ''}</span><button type="button" id="oppHide">Hide</button>`; if (ob !== lastOB) { $('oppBadge').innerHTML = ob; lastOB = ob; } } else $('oppBadge').hidden = true;
+    $('route').textContent = describe(cur);
+    if (stat) { $('sP1').textContent = Math.round(stat.p1) + ' ms'; $('sSpm').textContent = stat.spm.toFixed(1); $('sOne').textContent = Math.round(stat.med / 2) + ' ms'; $('sMed').textContent = Math.round(stat.med) + ' ms'; $('sJit').textContent = stat.jit.toFixed(1) + ' ms'; $('sP99').textContent = Math.round(stat.p99) + ' ms'; $('sLoss').textContent = (stat.loss * 100).toFixed(stat.loss < .1 ? 2 : 1) + '%'; }
+    const lg = cur.legs.some(l => l.t === 'legacy'), fb = cur.legs.some(l => l.t === 'fibre' && l.nodes.length > 1);
+    $('msg').textContent = nowMs == null ? 'Dropout: packets lost right now.' : lg ? 'No V3 satellite above you right now, so your dish uses today\'s satellites to the nearest ground station first.' : fb ? 'The V3 mesh can\'t land right at the server, so it comes down at the best ground station and finishes over fibre.' : '';
+  }
+  $('sHand').textContent = (Math.ceil(((slot + 1) * SLOT - t) / effSpeed() * 10) / 10).toFixed(1) + ' s';
+  spark();
+}
+
+// ---- main loop: one simulated ping per 50 ms Minecraft tick
+let last = performance.now(), lastRead = 0, lastReadT = 0;
+function frame(now) {
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  const t1 = t + dt * effSpeed(), c = condParams();
+  while (nextTick < t1) {
+    const sl = Math.floor(nextTick / SLOT);
+    if (sl !== slot) { t = nextTick; slot = sl; newRoute(false); }
+    const b = cur ? routeMs(pos, cur) + st.ov : null;
+    if (b != null) hist.push([nextTick, tickMs(b, nextTick - sl * SLOT, outs, c)]);
+    nextTick += TICK;
+  }
+  t = t1; positions(sh, t, pos);
+  while (hist.length && hist[0][0] < t - 90) hist.shift();
+  if (follow) { const m = oppPlan ? centroid([src(), dst(), FNODES[oppPlan.from]]) : midpoint(src(), dst()); cam.lon += ((m.lon - cam.lon + 540) % 360 - 180) * .06; cam.lat += (m.lat * .7 - cam.lat) * .06; }
+  draw(now);
+  if (now - lastRead > 150) { lastRead = now; readout(); }
+  requestAnimationFrame(frame);
+}
+
+// ---- background worker: route every server across one orbit
+let worker = null, results = null, mc = null, oppRes = null, oppMc = null;
+function startWorker() {
+  if (worker) worker.terminate();
+  results = null; mc = null; oppRes = null; oppMc = null; $('prog').style.width = '0'; $('progTxt').textContent = 'Sampling…'; renderTable(); renderOpp();
+  const s = shellDef();
+  const code = $('eng').textContent + `
+onmessage = e => { const { shells, srcs, servers, n, dom } = e.data, sh = makeConst(shells), pos = new Float64Array(sh.N * 3);
+  const out = srcs.map(() => servers.map(() => []));
+  for (let k = 0; k < n; k++) { const t = k * 5520 / n; positions(sh, t, pos); const dyn = dynLinks(sh, pos);
+    srcs.forEach((src, si) => { const cache = {}; servers.forEach((d, i) => { const r = planRoute(sh, pos, dyn, src, d, ${MINEL}, { domestic: dom }, cache);
+      const land = r.legs.filter(l => l.t === 'space').map(l => l.to), fib = r.legs.some(l => l.t === 'fibre' && l.nodes.length > 1), lg = r.legs.some(l => l.t === 'legacy');
+      out[si][i].push([routeMs(pos, r), lg ? 'legacy' : fib ? 'fibre' : 'space', land.length ? land[land.length - 1] : -1]); }); });
+    postMessage({ k: k + 1, n, out: k + 1 === n ? out : null }); } };`;
+  try {
+    worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
+    worker.onmessage = e => { $('prog').style.width = (e.data.k / e.data.n * 100) + '%'; $('progTxt').textContent = e.data.out ? `Sampled ${e.data.n} moments across one orbit, then played each server out tick by tick under your conditions.` : `Sampling ${e.data.k} of ${e.data.n}…`; if (e.data.out) { results = e.data.out[0]; oppRes = e.data.out.slice(1); renderTable(); renderOpp(); } };
+    worker.postMessage({ shells: s.shells, srcs: [{ lat: src().lat, lon: src().lon }].concat(OPP.map(o => { const n = FNODES[FIDX.get(o[1])]; return { lat: n.lat, lon: n.lon }; })), servers: SERVERS.map(nodeOf), n: s.n, dom: !!st.dom });
+  } catch (err) { $('progTxt').textContent = 'Background sampling is unavailable in this viewer.'; }
+}
+// play each server out tick by tick: 60 periods × 300 ticks
+function runMC(res = results, periods = 60) {
+  if (!res) return null;
+  const c = condParams();
+  return res.map((arr, i) => {
+    const ok = arr.map(r => r[0] + st.ov);
+    if (!ok.length) return null;
+    const modes = {}; for (const r of arr) { const k = r[1] + ':' + r[2]; modes[k] = (modes[k] || 0) + 1; }
+    const [mode, land] = Object.entries(modes).sort((a, b) => b[1] - a[1])[0][0].split(':');
+    const clean = ok.slice().sort((a, b) => a - b)[ok.length >> 1], v = [];
+    for (let p = 0; p < periods; p++) { const base = ok[p % ok.length], o = slotOutage(c); for (let k = 0; k < 300; k++) v.push(tickMs(base, k * TICK, o, c)); }
+    return { clean, mode, land: +land, ...summarize(v, v.length) };
+  });
+}
+function renderTable() {
+  mc = runMC(); oppMc = oppRes ? oppRes.map(r => runMC(r, 15)) : null;
+  const max = 320;
+  const rows = SERVERS.map((s, i) => {
+    const r = mc && mc[i], today = todayMs(src(), s), floor = floorMs(src(), s, 350);
+    const cells = !results ? Array(6).fill('…') : !r ? ['no path', '—', '—', '—', '—', '—'] : [Math.round(r.clean) + ' ms', '<b>' + Math.round(r.med) + ' ms</b>', Math.round(r.p99) + ' ms', Math.round(r.p1) + ' ms', (r.loss * 100).toFixed(1) + '%', `<b style="color:${tcol(tickOf(r.med))}">${tickOf(r.med)}</b> <span class="how">worst ${tickOf(r.p99)}</span>`];
+    let ticks = ''; for (let k = 50; k < max; k += 50) ticks += `<span class="k" style="left:${k / max * 100}%"></span>`;
+    const pct = v => Math.min(100, v / max * 100);
+    const bar = `<div class="bar">${ticks}<i class="t" style="width:${pct(today)}%"></i>${r ? `<i class="w" style="width:${pct(r.p99)}%;height:6px;top:2px"></i><i class="v" style="width:${pct(r.med)}%;height:6px;top:2px"></i>` : ''}</div>`;
+    const how = !r ? '' : r.mode === 'space' ? (st.dom ? 'Via ' + esc(FNODES[homePop(src())].name) + ', then lasers' : 'Lasers all the way') : r.mode === 'fibre' ? 'Lands ' + esc(FNODES[r.land] ? FNODES[r.land].name : '?') + ', then fibre' : 'Older sats + fibre';
+    return `<tr data-i="${i}" class="${i === st.srv ? 'sel' : ''}"><td>${esc(s.name)}</td><td class="how">${how}</td><td class="r">${Math.round(floor)} ms</td><td class="r">${cells[0]}</td><td class="r">${cells[1]}</td><td class="r">${cells[3]}</td><td class="r">${cells[2]}</td><td class="r">${cells[4]}</td><td class="r">${Math.round(today)} ms</td><td class="r">${cells[5]}</td><td>${bar}</td></tr>`;
+  });
+  $('tbl').tBodies[0].innerHTML = REGIONS.map(r => `<tr class="grp"><td colspan="11">${esc(r)}</td></tr>` + rows.filter((x, i) => SERVERS[i].region === r).join('')).join('');
+}
+$('tbl').onclick = e => { const tr = e.target.closest('tr[data-i]'); if (tr) { st.srv = +tr.dataset.i; syncCtl(); save(); newRoute(true); renderTable(); $('fig').scrollIntoView({ behavior: 'smooth', block: 'center' }); } };
+const oppThem = (k, i) => st.oppNet[k] === 'v3' ? (oppMc && oppMc[k] && oppMc[k][i] ? oppMc[k][i].med : null) : oppMs(FNODES[FIDX.get(OPP[k][1])], SERVERS[i]);
+function renderOpp() {
+  $('opp').innerHTML = OPP.map(([name, city], k) => {
+    const seg = `<div class="seg mini" data-o="${k}"><button type="button" data-n="fibre" aria-pressed="${st.oppNet[k] !== 'v3'}">Fibre</button><button type="button" data-n="v3" aria-pressed="${st.oppNet[k] === 'v3'}">Starlink V3</button></div>`;
+    if (!mc) return `<div class="card"><h3>vs ${esc(name)}</h3>${seg}<p class="mute small">Waiting for the orbit sample…</p></div>`;
+    const list = SERVERS.map((s, i) => ({ s, i, you: mc[i] && mc[i].med, them: oppThem(k, i) })).filter(x => x.you && x.them)
+      .sort((a, b) => Math.abs(a.you - a.them) + Math.max(a.you, a.them) * .3 - (Math.abs(b.you - b.them) + Math.max(b.you, b.them) * .3)).slice(0, 3);
+    return `<div class="card"><h3>vs ${esc(name)}</h3><div class="mute small">Opponent in ${esc(city)} on:</div>${seg}<ol>${list.map(x => {
+      const gap = Math.round(x.you - x.them), on = st.oppShow && st.oppShow[0] === k && st.oppShow[1] === x.i;
+      return `<li><button type="button" class="pick${on ? ' on' : ''}" data-k="${k}" data-i="${x.i}"><b>${esc(x.s.name)}</b><span class="vs"><span>You <b>${Math.round(x.you)} ms</b> · ${tickOf(x.you)}t</span><span>Them <b>${Math.round(x.them)} ms</b> · ${tickOf(x.them)}t</span><span>${gap === 0 ? 'even' : (gap > 0 ? 'they\'re ' : 'you\'re ') + Math.abs(gap) + ' ms lower'}</span></span><span class="go">${on ? 'On the globe ✓' : 'Show on globe →'}</span></button></li>`;
+    }).join('')}</ol></div>`;
+  }).join('');
+}
+$('oppBadge').addEventListener('click', e => { if (e.target.id === 'oppHide') { st.oppShow = null; oppPlan = null; save(); renderOpp(); $('oppBadge').hidden = true; } });
+$('opp').onclick = e => {
+  const sb = e.target.closest('.seg.mini button');
+  if (sb) { const k = +sb.parentNode.dataset.o; st.oppNet[k] = sb.dataset.n; save(); renderOpp(); if (st.oppShow && st.oppShow[0] === k) newRoute(false); return; }
+  const pb = e.target.closest('.pick'); if (!pb) return;
+  st.oppShow = [+pb.dataset.k, +pb.dataset.i]; st.srv = +pb.dataset.i; syncCtl(); save(); newRoute(true); if (zoom > 1) setZoom(1); renderTable(); renderOpp();
+  $('fig').scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+// ---- land and country outlines from the ECharts 4 world map script
+function loadLand() {
+  const g = window.__world; if (!g || !window.d3) return;
+  try {
+    const dec = (str, off, sc) => { const out = []; let px = off[0], py = off[1]; for (let i = 0; i < str.length; i += 2) { let x = str.charCodeAt(i) - 64, y = str.charCodeAt(i + 1) - 64; x = (x >> 1) ^ (-(x & 1)); y = (y >> 1) ^ (-(y & 1)); x += px; y += py; px = x; py = y; out.push([x / sc, y / sc]); } return out; };
+    const sc = g.UTF8Scale || 1024, polys = [], lines = [];
+    for (const f of g.features) {
+      const gm = f.geometry, enc = g.UTF8Encoding; if (!gm) continue;
+      const rings = gm.type === 'Polygon' ? [gm.coordinates.map((r, k) => enc ? dec(r, gm.encodeOffsets[k], sc) : r)] : gm.coordinates.map((p, a) => p.map((r, k) => enc ? dec(r, gm.encodeOffsets[a][k], sc) : r));
+      for (const p of rings) { const ext = p[0]; if (!ext || ext.length < 4) continue; if (d3.geoArea({ type: 'Polygon', coordinates: [ext] }) > 2 * Math.PI) ext.reverse(); polys.push([ext]); lines.push(ext); }
+    }
+    land = { type: 'MultiPolygon', coordinates: polys }; borders = { type: 'MultiLineString', coordinates: lines };
+  } catch (e) { land = borders = null; }
+  if (!land) for (const k of ['land', 'borders']) { const b = $('layers').querySelector(`[data-k=${k}]`); if (b) b.title = 'Map outline could not load'; }
+}
+$('cables').innerHTML = FEDGE.map(e => `<div style="break-inside:avoid;margin-bottom:4px"><b style="color:var(--ink);font-weight:500">${esc(e.label)}</b> · ${esc(FNODES[e.i].name)} – ${esc(FNODES[e.j].name)} · ${Math.round(e.km).toLocaleString()} km ${e.kind === 's' ? 'subsea' : 'land'}</div>`).join('');
+loadLand();
+reset();
+requestAnimationFrame(frame);
+// ---- Test mode: record every tick for a set time, then build a printable report
+const RT = ['', '#5fd08a', '#3aa0d8', '#f2c14e', '#f07a3a', '#d93a7a'], rtc = n => RT[Math.min(5, n)];
+let testing = false, lastTest = null;
+function runTest() {
+  if (testing) return;
+  let dur = +$('testDur').value; const heavy = sh.N > 50000;
+  if (heavy && dur > 300) { dur = 300; $('testDur').value = '300'; }
+  testing = true; $('testRun').disabled = true; $('testMsg').textContent = heavy ? 'The 100,000 option is heavy, so tests are capped at 5 minutes.' : '';
+  const c = condParams(), s = src(), d = dst(), dN = nodeOf(d), t0 = t, n = Math.round(dur / TICK);
+  const ms = new Float32Array(n), posT = new Float64Array(sh.N * 3), periods = [];
+  let k = 0, slotT = -1, plan = null, outsT = [], dynT = null;
+  const step = () => {
+    const until = performance.now() + 30;
+    while (k < n && performance.now() < until) {
+      const tt = t0 + k * TICK, sl = Math.floor(tt / SLOT);
+      if (sl !== slotT) {
+        slotT = sl; positions(sh, tt, posT); dynT = dynLinks(sh, posT);
+        plan = planRoute(sh, posT, dynT, s, dN, MINEL, { domestic: st.dom }); outsT = slotOutage(c);
+        const sp = plan.legs.filter(l => l.t === 'space');
+        periods.push({ k, land: sp.length ? FNODES[sp[sp.length - 1].to].name : '', hops: plan.legs.reduce((a, l) => a + (l.hops || 0), 0), mode: plan.legs.some(l => l.t === 'legacy') ? 'Older sats' : plan.legs.some(l => l.t === 'fibre' && l.nodes.length > 1) ? 'Space + fibre' : 'Space', clean: routeMs(posT, plan) + st.ov, bk: null });
+        periods[periods.length - 1].bk = (() => { const save = pos; pos = posT; const b = breakdown(plan, 0); pos = save; return b; })();
+      } else if (k % 20 === 0) positions(sh, tt, posT);
+      const v = tickMs(routeMs(posT, plan) + st.ov, tt - slotT * SLOT, outsT, c);
+      ms[k] = v == null ? NaN : v; k++;
+    }
+    $('testProg').style.width = (k / n * 100) + '%';
+    $('testMsg').textContent = `Recording… ${Math.round(k * TICK)} of ${dur} s simulated`;
+    if (k < n) setTimeout(step, 0);
+    else { testing = false; $('testRun').disabled = false; $('testMsg').textContent = `Done: ${n.toLocaleString()} ticks recorded. The report is below.`; lastTest = { ms, periods, dur, s, d, c, settings: snapshotSettings(), at: new Date() }; renderReport(lastTest); }
+  };
+  step();
+}
+function snapshotSettings() {
+  const sd = shellDef();
+  return [['Route', src().name + ' → ' + dst().name], ['V3 satellites', sd.label + ' (' + sd.sub + ')'], ['Local ground station first', st.dom ? 'Yes' : 'No'],
+    ['Radio + scheduling delay', st.ov + ' ms'], ['Background jitter', st.jit + ' ms'], ['Handover spike', st.spk ? st.spk + ' ms' : 'off'],
+    ['Network load', $('load').selectedOptions[0].textContent], ['Weather, your town', WX[st.wxA][0]], ['Weather, server', WX[st.wxB][0]],
+    ['Home network', st.home === 'wifi' ? 'Wi-Fi' : 'Ethernet'], ['Sky obstructions', $('obs').selectedOptions[0].textContent]];
+}
+const q = (a, p) => a[Math.min(a.length - 1, Math.max(0, Math.floor(a.length * p)))];
+function testStats(T) {
+  const v = Array.from(T.ms), ok = v.filter(x => !isNaN(x)).sort((a, b) => a - b), n = v.length;
+  const mean = ok.reduce((a, x) => a + x, 0) / ok.length, sd = Math.sqrt(ok.reduce((a, x) => a + (x - mean) ** 2, 0) / ok.length);
+  let j = 0, jn = 0, run = 0, best = 0, drop = 0, bestDrop = 0, sp = 0, inSp = false; const med = q(ok, .5);
+  for (let i = 0; i < n; i++) {
+    if (i && !isNaN(v[i]) && !isNaN(v[i - 1])) { j += Math.abs(v[i] - v[i - 1]); jn++; }
+    const hi = !isNaN(v[i]) && tickOf(v[i]) > tickOf(med); run = hi ? run + 1 : 0; best = Math.max(best, run);
+    drop = isNaN(v[i]) ? drop + 1 : 0; bestDrop = Math.max(bestDrop, drop);
+    const s = !isNaN(v[i]) && v[i] > med + 25; if (s && !inSp) sp++; inSp = s;
+  }
+  const tk = [0, 0, 0, 0, 0, 0]; for (const x of ok) tk[Math.min(5, tickOf(x))]++;
+  let changes = 0; for (let i = 1; i < T.periods.length; i++) if (T.periods[i].land !== T.periods[i - 1].land || T.periods[i].mode !== T.periods[i - 1].mode) changes++;
+  return { n, recv: ok.length, loss: 1 - ok.length / n, mean, sd, med, min: ok[0], max: ok[ok.length - 1], p1: q(ok, .01), p5: q(ok, .05), p95: q(ok, .95), p99: q(ok, .99),
+    jit: jn ? j / jn : 0, spm: sp / (T.dur / 60), longHi: best * TICK * 1000, longDrop: bestDrop * TICK * 1000, tk: tk.map(x => x / ok.length), typ: tickOf(med), changes, ok };
+}
+function renderReport(T) {
+  const S = testStats(T), f = x => Math.round(x) + ' ms', R = $('report');
+  const cards = [['Median', f(S.med)], ['Average', f(S.mean)], ['Best 1%', f(S.p1)], ['Worst 1%', f(S.p99)], ['Lowest', f(S.min)], ['Highest', f(S.max)],
+    ['Middle 90%', Math.round(S.p5) + '–' + Math.round(S.p95) + ' ms'], ['Std deviation', S.sd.toFixed(1) + ' ms'], ['Jitter (tick to tick)', S.jit.toFixed(1) + ' ms'],
+    ['Packet loss', (S.loss * 100).toFixed(2) + '%'], ['Typical ticks', S.typ + ' ticks'], ['Spikes per minute', S.spm.toFixed(1)],
+    ['Longest stretch above typical', S.longHi ? S.longHi.toLocaleString() + ' ms' : 'none'], ['Longest dropout', S.longDrop ? S.longDrop.toLocaleString() + ' ms' : 'none'],
+    ['One-way (your hits)', f(S.med / 2)], ['Route changes', String(S.changes)]];
+  const tkRows = S.tk.map((x, n) => n && x > 0 ? `<span><i style="background:${rtc(n)}"></i>${n}${n === 5 ? '+' : ''} tick${n > 1 ? 's' : ''} <b>${x < .001 ? '<0.1' : (x * 100).toFixed(1)}%</b></span>` : '').join('');
+  const bk = T.periods[0].bk;
+  R.innerHTML = `<h2>Latency test: ${esc(T.s.name)} → ${esc(T.d.name)}</h2>
+<p class="meta">${T.dur >= 60 ? T.dur / 60 + ' minute' + (T.dur > 60 ? 's' : '') : T.dur + ' s'} simulated · ${S.n.toLocaleString()} game ticks · run ${esc(T.at.toLocaleString())} · simulated estimate, not a measurement</p>
+<div class="rtools"><button type="button" id="rPrint">Print report</button><button type="button" id="rCsv">Copy tick data (CSV)</button><button type="button" id="rSum">Copy summary</button><button type="button" id="rClose">Close report</button><span id="rNote" class="small" style="align-self:center;color:var(--pm)"></span></div>
+<div class="rgrid">${cards.map(([l, v]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('')}</div>
+<div class="rfig"><h3>Ping over the whole test</h3><p>Every tick, drawn as the low–high range per pixel. Grey lines mark where the tick count steps up. Ticks under the line are lost packets.</p><div class="ch" id="chTime"></div></div>
+<div class="rfig"><h3>How often each ping happened</h3><p>1 ms bins, coloured by tick count. Marked: best 1%, median, worst 1%.</p><div class="ch" id="chHist"></div></div>
+<div class="rfig"><h3>Time at each tick count</h3><div class="ch" id="chTicks" style="height:44px"></div><div class="rkey">${tkRows}</div></div>
+<div class="rfig"><h3>Every 15-second re-route</h3><p>Median ping per period, with its low–high range. Each period may use different satellites and ground stations.</p><div class="ch" id="chPer"></div></div>
+<div class="rfig"><h3>Where the ping comes from (first period)</h3><div class="ch" id="chBk" style="height:44px"></div><div class="rkey">${BK.filter(([k]) => bk[k] > .05).map(([k, l, c]) => `<span><i style="background:${c}"></i>${l} <b>${bk[k] < 1 ? bk[k].toFixed(1) : Math.round(bk[k])} ms</b></span>`).join('')}<span>Queues, jitter, weather and spikes add the rest (median − clean ≈ <b>${Math.max(0, Math.round(S.med - T.periods[0].clean))} ms</b>)</span></div></div>
+<div class="rfig"><h3>Settings used</h3><table class="rtbl"><tbody>${T.settings.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</tbody></table></div>
+<div class="rfig"><h3>Routes used</h3><table class="rtbl"><thead><tr><th>Route</th><th>Periods</th><th>Laser hops</th><th>Clean ping</th></tr></thead><tbody>${routeRows(T)}</tbody></table></div>`;
+  $('reportBand').hidden = false;
+  drawTime(T, S); drawHist(S); drawTicks(S); drawPer(T); drawBk(bk);
+  R.querySelector('#rPrint').onclick = () => { $('rNote').textContent = 'If no print window opens, open this page in its own browser tab and press Ctrl+P (⌘P on Mac). Only the report prints.'; try { window.print(); } catch (e) {} };
+  R.querySelector('#rCsv').onclick = () => copy(csvOf(T), 'Tick data copied: paste into Excel or Google Sheets.');
+  R.querySelector('#rSum').onclick = () => copy(`Latency test: ${T.s.name} → ${T.d.name} (${T.dur} s simulated)\n` + cards.map(([l, v]) => `${l}: ${v}`).join('\n') + '\nTicks: ' + S.tk.map((x, n) => n && x ? `${n}${n === 5 ? '+' : ''}: ${(x * 100).toFixed(1)}%` : '').filter(Boolean).join(', ') + '\n' + T.settings.map(([a, b]) => `${a}: ${b}`).join('\n'), 'Summary copied.');
+  R.querySelector('#rClose').onclick = () => { $('reportBand').hidden = true; };
+  $('reportBand').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function routeRows(T) {
+  const g = new Map();
+  for (const p of T.periods) { const key = p.mode + (p.land ? ' → ' + p.land : ''); const o = g.get(key) || { n: 0, hops: 0, clean: 0 }; o.n++; o.hops += p.hops; o.clean += p.clean; g.set(key, o); }
+  return [...g].sort((a, b) => b[1].n - a[1].n).map(([k, o]) => `<tr><td>${esc(k)}</td><td>${o.n}</td><td>${Math.round(o.hops / o.n)}</td><td>${Math.round(o.clean / o.n)} ms</td></tr>`).join('');
+}
+function csvOf(T) {
+  const rows = ['time_s,ping_ms,ticks,lost,period,route,landing_station,laser_hops']; let pi = 0;
+  for (let i = 0; i < T.ms.length; i++) { while (pi + 1 < T.periods.length && T.periods[pi + 1].k <= i) pi++; const p = T.periods[pi], v = T.ms[i];
+    rows.push(`${(i * TICK).toFixed(2)},${isNaN(v) ? '' : v.toFixed(2)},${isNaN(v) ? '' : tickOf(v)},${isNaN(v) ? 1 : 0},${pi + 1},${p.mode},${p.land},${p.hops}`); }
+  return rows.join('\n');
+}
+function copy(text, ok) { try { navigator.clipboard.writeText(text).then(() => { $('rNote').textContent = ok; }, () => { $('rNote').textContent = 'Copy was blocked by the browser.'; }); } catch (e) { $('rNote').textContent = 'Copy was blocked by the browser.'; } }
+// chart helpers: SVG drawn at real pixel size, redrawn on resize
+const charts = new Map();
+function chart(id, fn) { const el = $(id); const draw = () => { const W = el.clientWidth, H = el.clientHeight; if (W) fn(el, W, H); }; charts.set(id, draw); draw(); }
+const chRO = new ResizeObserver(() => { if (!$('reportBand').hidden) for (const d of charts.values()) d(); }); chRO.observe(document.body);
+const nice = (lo, hi) => { const st = (hi - lo) > 300 ? 100 : (hi - lo) > 120 ? 50 : (hi - lo) > 50 ? 20 : 10; const a = []; for (let v = Math.ceil(lo / st) * st; v <= hi; v += st) a.push(v); return a; };
+function tipOn(el, svg, find) {
+  let tip = el.querySelector('.rtip'); if (!tip) { tip = document.createElement('div'); tip.className = 'rtip'; el.appendChild(tip); }
+  svg.onmousemove = e => { const r = svg.getBoundingClientRect(), x = e.clientX - r.left, h = find(x); if (!h) { tip.style.display = 'none'; return; } tip.style.display = 'block'; tip.style.left = h.x + 'px'; tip.style.top = h.y + 'px'; tip.textContent = h.text; };
+  svg.onmouseleave = () => { tip.style.display = 'none'; };
+}
+function drawTime(T, S) {
+  chart('chTime', (el, W, H) => {
+    const L = 46, Rr = 8, Tp = 8, B = 26, pw = W - L - Rr, ph = H - Tp - B, n = T.ms.length;
+    const lo = Math.max(0, Math.floor((S.min - 5) / 10) * 10), hi = Math.ceil((Math.min(S.max, S.p99 * 1.6) + 5) / 10) * 10;
+    const X = i => L + i / n * pw, Y = v => Tp + ph - (Math.min(v, hi) - lo) / (hi - lo) * ph;
+    const cols = []; for (let i = 0; i < n; i++) { const c = Math.floor(i / n * pw); const o = cols[c] || (cols[c] = { mn: Infinity, mx: -Infinity, sum: 0, k: 0, lost: 0, i0: i }); const v = T.ms[i]; if (isNaN(v)) o.lost++; else { o.mn = Math.min(o.mn, v); o.mx = Math.max(o.mx, v); o.sum += v; o.k++; } }
+    let g = '';
+    for (const v of nice(lo, hi)) g += `<line x1="${L}" x2="${W - Rr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ece9e2"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="#5d6673">${v}</text>`;
+    for (let v = 50; v < hi; v += 50) if (v > lo) g += `<line x1="${L}" x2="${W - Rr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#9aa3ad" stroke-width="1"/><text x="${W - Rr}" y="${Y(v) - 4}" text-anchor="end" font-size="11" fill="#5d6673">${v} ms+ = ${v / 50 + 1} ticks</text>`;
+    let d = '', lost = '';
+    cols.forEach((o, c) => { if (!o) return; const x = L + c + .5; if (o.k) d += `M${x},${Y(o.mn).toFixed(1)}V${Math.min(Y(o.mx), Y(o.mn) - 1).toFixed(1)}`; if (o.lost) lost += `M${x},${Tp + ph + 4}v5`; });
+    g += `<path d="${d}" stroke="#e2553f" stroke-width="1.2" fill="none"/><path d="${lost}" stroke="#d93a7a" stroke-width="1.2"/>`;
+    const mins = T.dur / 60; for (let m = 0; m <= mins; m += mins > 20 ? 10 : mins > 4 ? 1 : .25) { const x = L + m * 60 / T.dur * pw; g += `<text x="${x}" y="${H - 4}" text-anchor="middle" font-size="11" fill="#5d6673">${mins > 4 ? m + 'm' : Math.round(m * 60) + 's'}</text>`; }
+    g += `<text x="4" y="${Tp + 10}" font-size="11" fill="#5d6673">ms</text>`;
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
+    tipOn(el, el.firstChild, x => { const c = Math.round(x - L); const o = cols[c]; if (!o) return null; return { x, y: o.k ? Y(o.mx) : Tp + ph, text: `${(o.i0 * TICK).toFixed(1)} s · ${o.k ? Math.round(o.mn) + (Math.round(o.mx) !== Math.round(o.mn) ? '–' + Math.round(o.mx) : '') + ' ms' : 'lost'}${o.lost && o.k ? ' · ' + o.lost + ' lost' : ''}` }; });
+  });
+}
+function drawHist(S) {
+  chart('chHist', (el, W, H) => {
+    const L = 46, Rr = 8, Tp = 18, B = 26, pw = W - L - Rr, ph = H - Tp - B;
+    const lo = Math.floor(S.p1) - 3, hi = Math.ceil(Math.min(S.max, S.p99 + 30)) + 1, bins = new Array(hi - lo).fill(0);
+    for (const x of S.ok) { const b = Math.floor(x) - lo; if (b >= 0 && b < bins.length) bins[b]++; }
+    const mx = Math.max(...bins), bw = pw / bins.length, X = v => L + (v - lo) * bw, Y = c => Tp + ph - c / mx * ph;
+    let g = '';
+    for (const f of [0, .5, 1]) { const c = Math.round(mx * f); g += `<line x1="${L}" x2="${W - Rr}" y1="${Y(c)}" y2="${Y(c)}" stroke="#ece9e2"/><text x="${L - 6}" y="${Y(c) + 4}" text-anchor="end" font-size="11" fill="#5d6673">${(c / S.ok.length * 100).toFixed(c ? 1 : 0)}%</text>`; }
+    bins.forEach((c, i) => { if (!c) return; const v = lo + i, w = Math.max(1, Math.min(24, bw - (bw > 4 ? 2 : 0))), y = Y(c); g += `<rect x="${X(v) + (bw - w) / 2}" y="${y}" width="${w}" height="${Tp + ph - y}" fill="${rtc(tickOf(v))}" rx="${w > 6 ? 2 : 0}"/>`; });
+    for (const v of nice(lo, hi)) g += `<text x="${X(v)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#5d6673">${v}</text>`;
+    const marks = [[S.p1, 'best 1%'], [S.med, 'median'], [S.p99, 'worst 1%']]; let lastX = -1e9;
+    for (const [v, l] of marks) { const x = X(v); g += `<line x1="${x}" x2="${x}" y1="${Tp - 4}" y2="${Tp + ph}" stroke="#1c2128" stroke-dasharray="0" stroke-width="1"/>`; if (x - lastX > 70) { g += `<text x="${x}" y="${Tp - 6}" text-anchor="middle" font-size="11" fill="#1c2128">${l} ${Math.round(v)}</text>`; lastX = x; } }
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}<text x="${W - Rr}" y="${H - 6}" text-anchor="end" font-size="11" fill="#5d6673">ms</text></svg>`;
+    tipOn(el, el.firstChild, x => { const i = Math.floor((x - L) / bw); if (i < 0 || i >= bins.length) return null; return { x, y: Y(bins[i]), text: `${lo + i}–${lo + i + 1} ms · ${(bins[i] / S.ok.length * 100).toFixed(1)}% of ticks · ${tickOf(lo + i)} ticks` }; });
+  });
+}
+function drawTicks(S) {
+  chart('chTicks', (el, W, H) => { let x = 0, g = ''; S.tk.forEach((f, n) => { if (!n || !f) return; const w = f * W; g += `<rect x="${x}" y="8" width="${Math.max(0, w - 2)}" height="22" fill="${rtc(n)}" rx="3"/>`; if (w > 60) g += `<text x="${x + 8}" y="24" font-size="12" fill="#1c2128">${n}${n === 5 ? '+' : ''}t · ${Math.round(f * 100)}%</text>`; x += w; }); el.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`; });
+}
+function drawPer(T) {
+  chart('chPer', (el, W, H) => {
+    const L = 46, Rr = 8, Tp = 8, B = 26, pw = W - L - Rr, ph = H - Tp - B, P = T.periods, n = T.ms.length;
+    const st = P.map((p, i) => { const a = Array.from(T.ms.slice(p.k, i + 1 < P.length ? P[i + 1].k : n)).filter(x => !isNaN(x)).sort((x, y) => x - y); return a.length ? { med: q(a, .5), lo: a[0], hi: a[a.length - 1], p } : null; });
+    const all = st.filter(Boolean), lo = Math.max(0, Math.floor((Math.min(...all.map(s => s.lo)) - 5) / 10) * 10), hi = Math.ceil((Math.max(...all.map(s => s.hi)) + 5) / 10) * 10;
+    const bw = pw / P.length, X = i => L + (i + .5) * bw, Y = v => Tp + ph - (v - lo) / (hi - lo) * ph; let g = '';
+    for (const v of nice(lo, hi)) g += `<line x1="${L}" x2="${W - Rr}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ece9e2"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="#5d6673">${v}</text>`;
+    st.forEach((s, i) => { if (!s) return; const x = X(i); g += `<line x1="${x}" x2="${x}" y1="${Y(s.hi)}" y2="${Y(s.lo)}" stroke="#c7c3b9" stroke-width="${Math.max(1, Math.min(3, bw / 3))}"/>`; if (bw >= 3) g += `<circle cx="${x}" cy="${Y(s.med)}" r="${Math.min(4, Math.max(1.5, bw / 3))}" fill="${rtc(tickOf(s.med))}" stroke="#fbfaf7" stroke-width="${bw > 8 ? 2 : 0}"/>`; else g += `<rect x="${x - .5}" y="${Y(s.med) - 1}" width="1" height="2" fill="${rtc(tickOf(s.med))}"/>`; });
+    const lab = Math.ceil(P.length / 8); for (let i = 0; i < P.length; i += lab) g += `<text x="${X(i)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#5d6673">#${i + 1}</text>`;
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
+    tipOn(el, el.firstChild, x => { const i = Math.floor((x - L) / bw), s = st[i]; if (!s) return null; return { x: X(i), y: Y(s.hi), text: `Period ${i + 1} · median ${Math.round(s.med)} ms (${Math.round(s.lo)}–${Math.round(s.hi)}) · ${s.p.mode}${s.p.land ? ' → ' + s.p.land : ''} · ${s.p.hops} hops` }; });
+  });
+}
+function drawBk(b) {
+  chart('chBk', (el, W, H) => { const tot = BK.reduce((a, [k]) => a + (k === 'cond' ? 0 : b[k]), 0); let x = 0, g = ''; for (const [k, , c] of BK) { if (k === 'cond' || b[k] <= .05) continue; const w = b[k] / tot * W; g += `<rect x="${x}" y="8" width="${Math.max(0, w - 2)}" height="22" fill="${c}" rx="3"/>`; x += w; } el.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`; });
+}
+$('testRun').onclick = runTest;
+
+}
+</script>
+</body></html>
